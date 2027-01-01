@@ -10,6 +10,7 @@ const state = {
   range: '1d',
   watchlist: loadWatchlist(),
   coins: [],
+  lastOrderMessage: '',
   quotes: null,
   history: null,
   error: null,
@@ -101,8 +102,13 @@ async function renderRoute() {
   providerSelect.value = state.provider;
   updateFooter();
   const route = parseRoute();
+  syncTabs(route.name);
   if (route.name === 'coin') {
     await renderDetail(route.id);
+  } else if (route.name === 'wallets') {
+    await renderWallets();
+  } else if (route.name === 'wallet') {
+    await renderWallet(route.id);
   } else {
     await renderHome();
   }
@@ -112,7 +118,23 @@ function parseRoute() {
   const hash = location.hash.replace(/^#/, '') || '/';
   const coinMatch = hash.match(/^\/coin\/([a-z0-9-]+)$/i);
   if (coinMatch) return { name: 'coin', id: coinMatch[1].toLowerCase() };
+  if (hash === '/wallets') return { name: 'wallets' };
+  const walletMatch = hash.match(/^\/wallets\/([a-z0-9-]+)$/i);
+  if (walletMatch) return { name: 'wallet', id: walletMatch[1] };
   return { name: 'home' };
+}
+
+function syncTabs(routeName) {
+  const wallets = routeName === 'wallets' || routeName === 'wallet';
+  document.querySelectorAll('[data-tab]').forEach((tab) => {
+    const active = wallets ? tab.dataset.tab === 'wallets' : tab.dataset.tab === 'prices';
+    tab.setAttribute('aria-current', active ? 'page' : 'false');
+  });
+}
+
+function orderProviderFor(currency) {
+  if (currency === 'vnd') return 'coingecko';
+  return state.provider;
 }
 
 async function renderHome() {
@@ -416,13 +438,264 @@ function savePrefs() {
   );
 }
 
-async function api(path) {
-  const response = await fetch(path);
+async function api(path, options = {}) {
+  const response = await fetch(path, {
+    headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
+    ...options,
+  });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new Error(body?.error?.message || `Lỗi ${response.status}`);
   }
   return body;
+}
+
+async function renderWallets() {
+  viewEl.innerHTML = `<section class="card"><p class="muted">Đang tải ví giấy…</p></section>`;
+  try {
+    const payload = await api('/api/wallets');
+    paintWallets(payload.wallets || []);
+    bannerEl.hidden = true;
+  } catch (error) {
+    showError(error.message);
+    viewEl.innerHTML = `
+      <section class="card">
+        <h1>Không tải được ví</h1>
+        <p>${escapeHtml(error.message)}</p>
+        <button type="button" class="primary" id="retry-wallets">Thử lại</button>
+      </section>`;
+    document.getElementById('retry-wallets')?.addEventListener('click', renderWallets);
+  }
+}
+
+function paintWallets(wallets) {
+  const rows = wallets
+    .map(
+      (wallet) => `
+      <li>
+        <a class="coin-row" href="#/wallets/${encodeURIComponent(wallet.id)}">
+          <span class="coin-id">
+            <strong>${escapeHtml(wallet.name)}</strong>
+            <span class="muted">Giấy · ${escapeHtml(wallet.currency.toUpperCase())}</span>
+          </span>
+          <span class="coin-price">
+            <div class="price">${formatPrice(wallet.cash, wallet.currency)}</div>
+            <div class="muted">tiền mặt ảo</div>
+          </span>
+        </a>
+      </li>`,
+    )
+    .join('');
+
+  viewEl.innerHTML = `
+    <section class="card">
+      <h1>Ví giấy</h1>
+      <p class="muted">Tiền ảo trên máy chủ. Không nối ví thật, không gửi lệnh lên sàn.</p>
+      ${rows ? `<ul class="coin-list">${rows}</ul>` : `<p class="empty">Chưa có ví. Tạo ví bên dưới.</p>`}
+    </section>
+    <section class="card">
+      <h2>Tạo ví giấy</h2>
+      <form id="create-wallet" class="stack">
+        <label class="field">
+          <span>Tên ví</span>
+          <input name="name" type="text" maxlength="40" placeholder="Ví 1" required />
+        </label>
+        <label class="field">
+          <span>Đơn vị</span>
+          <select name="currency">
+            <option value="vnd">VND</option>
+            <option value="usd">USD</option>
+          </select>
+        </label>
+        <button type="submit" class="primary">Tạo ví</button>
+      </form>
+    </section>
+  `;
+
+  document.getElementById('create-wallet')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    try {
+      const payload = await api('/api/wallets', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: form.name.value,
+          currency: form.currency.value,
+        }),
+      });
+      location.hash = `#/wallets/${payload.wallet.id}`;
+    } catch (error) {
+      showError(error.message);
+    }
+  });
+}
+
+async function renderWallet(id) {
+  if (state.lastWalletId !== id) {
+    state.lastOrderMessage = '';
+    state.lastWalletId = id;
+  }
+  viewEl.innerHTML = `<section class="card"><p class="muted">Đang tải ví…</p></section>`;
+  try {
+    const list = await api('/api/wallets');
+    const summary = (list.wallets || []).find((wallet) => wallet.id === id);
+    if (!summary) throw new Error('Không tìm thấy ví.');
+    const provider = orderProviderFor(summary.currency);
+    const [detailPayload, txPayload, coinsPayload] = await Promise.all([
+      api(`/api/wallets/${encodeURIComponent(id)}?provider=${encodeURIComponent(provider)}`),
+      api(`/api/wallets/${encodeURIComponent(id)}/transactions`),
+      api(`/api/coins?provider=${encodeURIComponent(provider)}`),
+    ]);
+    paintWallet(detailPayload.wallet, txPayload.transactions || [], coinsPayload.coins || [], provider);
+    if (detailPayload.wallet.valuationWarning) {
+      bannerEl.hidden = false;
+      bannerEl.className = 'banner';
+      bannerEl.textContent = detailPayload.wallet.valuationWarning;
+    } else {
+      bannerEl.hidden = true;
+    }
+  } catch (error) {
+    showError(error.message);
+    viewEl.innerHTML = `
+      <section class="card">
+        <a href="#/wallets">← Ví giấy</a>
+        <h1>Không mở được ví</h1>
+        <p>${escapeHtml(error.message)}</p>
+        <button type="button" class="primary" id="retry-wallet">Thử lại</button>
+      </section>`;
+    document.getElementById('retry-wallet')?.addEventListener('click', () => renderWallet(id));
+  }
+}
+
+function paintWallet(wallet, transactions, coins, provider) {
+  const holdings = (wallet.holdings || [])
+    .map(
+      (row) => `
+      <li class="search-item">
+        <span>
+          <strong>${escapeHtml(row.symbol)}</strong>
+          · ${escapeHtml(String(row.quantity))}
+        </span>
+        <span class="price">${row.value == null ? '—' : formatPrice(row.value, wallet.currency)}</span>
+      </li>`,
+    )
+    .join('');
+
+  const history = transactions
+    .map((tx) => {
+      const label = { deposit: 'Nạp', buy: 'Mua', sell: 'Bán' }[tx.type] || tx.type;
+      const coin = tx.coinId ? tx.coinId.toUpperCase() : '';
+      return `
+        <li class="tx-row">
+          <div>
+            <strong>${label}${coin ? ` ${escapeHtml(coin)}` : ''}</strong>
+            <div class="muted">${formatTime(tx.time)}${tx.provider ? ` · ${escapeHtml(tx.provider)}` : ''}</div>
+          </div>
+          <div class="coin-price">
+            <div>${tx.quantity == null ? '' : escapeHtml(String(tx.quantity))}${tx.price == null ? '' : ` @ ${formatPrice(tx.price, wallet.currency)}`}</div>
+            <div class="${tx.cashChange >= 0 ? 'up' : 'down'}">${tx.cashChange >= 0 ? '+' : ''}${formatPrice(tx.cashChange, wallet.currency)}</div>
+          </div>
+        </li>`;
+    })
+    .join('');
+
+  const coinOptions = coins
+    .map((coin) => `<option value="${coin.id}">${escapeHtml(coin.symbol)} · ${escapeHtml(coin.name)}</option>`)
+    .join('');
+
+  viewEl.innerHTML = `
+    <section class="card">
+      <div class="toolbar">
+        <a href="#/wallets">← Ví giấy</a>
+        <span class="muted">Chế độ giấy</span>
+      </div>
+      <h1>${escapeHtml(wallet.name)}</h1>
+      <p class="muted">Tiền ảo · ${escapeHtml(wallet.currency.toUpperCase())} · giá từ ${escapeHtml(provider)}</p>
+      <div class="stat-grid">
+        <div><span class="muted">Tiền mặt</span><strong>${formatPrice(wallet.cash, wallet.currency)}</strong></div>
+        <div><span class="muted">Holdings</span><strong>${wallet.holdingsValue == null ? '—' : formatPrice(wallet.holdingsValue, wallet.currency)}</strong></div>
+        <div><span class="muted">Tổng</span><strong>${wallet.equity == null ? '—' : formatPrice(wallet.equity, wallet.currency)}</strong></div>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Nạp tiền ảo</h2>
+      <form id="deposit-form" class="stack">
+        <label class="field">
+          <span>Số tiền</span>
+          <input name="amount" type="number" min="1" step="any" required />
+        </label>
+        <button type="submit" class="primary">Nạp</button>
+      </form>
+    </section>
+    <section class="card">
+      <h2>Mua / bán giấy</h2>
+      <p class="muted">Khớp ngay theo giá hiện tại của nguồn đã chọn. Lệnh theo số lượng coin.</p>
+      <form id="order-form" class="stack">
+        <label class="field">
+          <span>Coin</span>
+          <select name="coinId">${coinOptions}</select>
+        </label>
+        <label class="field">
+          <span>Số lượng</span>
+          <input name="quantity" type="number" min="0" step="any" placeholder="0.01" required />
+        </label>
+        <div class="toolbar">
+          <button type="submit" class="primary" data-side="buy">Mua</button>
+          <button type="submit" class="danger" data-side="sell">Bán</button>
+        </div>
+      </form>
+      <p id="order-result" class="muted">${escapeHtml(state.lastOrderMessage || '')}</p>
+    </section>
+    <section class="card">
+      <h2>Holdings</h2>
+      ${holdings ? `<ul class="search-results">${holdings}</ul>` : `<p class="empty">Chưa giữ coin nào.</p>`}
+    </section>
+    <section class="card">
+      <h2>Lịch sử</h2>
+      ${history ? `<ul class="tx-list">${history}</ul>` : `<p class="empty">Chưa có giao dịch.</p>`}
+    </section>
+  `;
+
+  document.getElementById('deposit-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    try {
+      await api(`/api/wallets/${encodeURIComponent(wallet.id)}/deposits`, {
+        method: 'POST',
+        body: JSON.stringify({ amount: Number(event.currentTarget.amount.value) }),
+      });
+      await renderWallet(wallet.id);
+    } catch (error) {
+      showError(error.message);
+    }
+  });
+
+  const orderForm = document.getElementById('order-form');
+  orderForm?.querySelectorAll('button[data-side]').forEach((button) => {
+    button.addEventListener('click', () => {
+      orderForm.dataset.side = button.dataset.side;
+    });
+  });
+  orderForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const side = orderForm.dataset.side || 'buy';
+    const resultEl = document.getElementById('order-result');
+    try {
+      const payload = await api(`/api/wallets/${encodeURIComponent(wallet.id)}/orders`, {
+        method: 'POST',
+        body: JSON.stringify({
+          side,
+          coinId: orderForm.coinId.value,
+          quantity: Number(orderForm.quantity.value),
+          provider,
+        }),
+      });
+      state.lastOrderMessage = `${side === 'buy' ? 'Đã mua' : 'Đã bán'} ${payload.fill.quantity} ${payload.fill.symbol} @ ${formatPrice(payload.fill.price, wallet.currency)}`;
+      await renderWallet(wallet.id);
+    } catch (error) {
+      showError(error.message);
+      if (resultEl) resultEl.textContent = error.message;
+    }
+  });
 }
 
 function showWarning(payload) {
