@@ -307,6 +307,13 @@ button.danger {
   min-width: 88px;
 }
 
+button:disabled,
+select:disabled,
+.tabs a[aria-busy="true"] {
+  opacity: 0.7;
+  cursor: wait;
+}
+
 .chart-wrap {
   width: 100%;
   overflow: hidden;
