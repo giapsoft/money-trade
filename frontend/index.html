@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f1419" />
+    <title>Theo dõi giá crypto</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <a class="brand" href="#/" id="brand-link">
+          <span class="brand-mark" aria-hidden="true">₫</span>
+          <span>
+            <strong>Theo dõi giá</strong>
+            <small>Crypto cá nhân</small>
+          </span>
+        </a>
+        <div class="topbar-actions">
+          <label class="field compact">
+            <span>Nguồn</span>
+            <select id="provider-select" aria-label="Chọn nguồn giá"></select>
+          </label>
+          <div class="seg" role="group" aria-label="Đơn vị tiền">
+            <button type="button" class="seg-btn" data-currency="usd">USD</button>
+            <button type="button" class="seg-btn" data-currency="vnd">VND</button>
+          </div>
+        </div>
+      </header>
+
+      <p id="banner" class="banner" hidden></p>
+
+      <main id="view" class="view"></main>
+
+      <footer class="footer">
+        <p id="provider-note"></p>
+        <p id="attribution" hidden>
+          <a href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer">Dữ liệu giá do CoinGecko cung cấp</a>
+        </p>
+        <p class="disclaimer">Chỉ để xem giá. Không phải khuyến nghị giao dịch.</p>
+      </footer>
+    </div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
