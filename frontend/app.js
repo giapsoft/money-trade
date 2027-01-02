@@ -902,44 +902,35 @@ async function renderReplay() {
 
       <section class="card console-panel" id="console-panel-wallets" data-console-panel="wallets" hidden>
         <h2>Ví giấy</h2>
-        <form id="wallet-form" class="console-form">
-          <label class="field"><span>Tên ví</span><input id="wallet-name" type="text" value="Ví giấy" /></label>
-          <label class="field"><span>Vốn đầu (USDT ảo)</span><input id="wallet-start" type="number" min="1" step="1" value="10000" /></label>
-          <label class="field"><span>Giới hạn số tiền mỗi lệnh</span><input id="wallet-notional" type="number" min="1" step="1" placeholder="Để trống nếu không giới hạn" /></label>
-          <label class="field"><span>Tỷ trọng tối đa của đồng (0–1)</span><input id="wallet-share" type="number" min="0.01" max="1" step="0.01" placeholder="Ví dụ 0.5 = 50%" /></label>
-          <button type="submit" class="primary">Tạo ví giấy</button>
-        </form>
-        <div class="console-grid two">
+        <p class="muted">Danh sách ví giấy trên máy này. Chọn một ví để nạp thêm; tạo ví mới qua nút bên dưới.</p>
+        <div class="console-panel-toolbar">
+          <button type="button" class="primary" id="wallet-create-open">Tạo ví mới</button>
+        </div>
+        <ul id="wallet-list" class="wallet-list"></ul>
+        <p id="wallet-selected-label" class="muted"></p>
+        <div id="wallet-deposit-box" class="console-grid two" hidden>
           <label class="field"><span>Nạp thêm tiền ảo</span><input id="wallet-deposit" type="number" min="1" step="1" value="1000" /></label>
           <button type="button" class="ghost" id="wallet-deposit-btn">Nạp vào ví đang chọn</button>
         </div>
-        <ul id="wallet-list" class="wallet-list"></ul>
         <p id="wallet-limit-flag" class="muted"></p>
       </section>
 
       <section class="card console-panel" id="console-panel-agent" data-console-panel="agent" hidden>
         <h2>Agent</h2>
-        <form id="agent-form" class="console-form">
-          <label class="field"><span>Tên agent</span><input id="agent-name" type="text" value="Agent mẫu" /></label>
-          <label class="field">
-            <span>Loại chiến lược</span>
-            <select id="agent-strategy">
-              <option value="ma-cross">Trường mẫu: cắt trung bình động</option>
-              <option value="local-ai">Agent prompt AI local</option>
-            </select>
-          </label>
-          <p id="agent-cadence" class="muted">Trường mẫu quyết định mỗi nến 5 phút.</p>
-          <label class="field"><span>Prompt (bắt buộc với AI local)</span><textarea id="agent-prompt">Xem nến đã lộ và ví giấy. Chỉ trả buy, sell hoặc hold. Đây là giao dịch giấy, không phải khuyến nghị đầu tư.</textarea></label>
-          <label class="field"><span>Đồng gán cho agent</span><select id="agent-coin"></select></label>
-          <label class="field"><span>Ví gán cho agent</span><select id="agent-wallet"></select></label>
-          <label class="field"><span>Tháng hoặc bộ dữ liệu</span><select id="agent-month"></select></label>
-          <button type="submit" class="primary">Tạo agent</button>
-        </form>
+        <p class="muted">Mỗi agent gắn ví, đồng và tháng mô phỏng. Chọn agent trong danh sách hoặc tại mục Chạy.</p>
+        <div class="console-panel-toolbar">
+          <button type="button" class="primary" id="agent-create-open">Tạo agent mới</button>
+        </div>
         <ul id="agent-list" class="agent-list"></ul>
       </section>
 
       <section class="card console-panel" id="console-panel-run" data-console-panel="run" hidden>
         <h2>Chạy</h2>
+        <label class="field">
+          <span>Agent để chạy</span>
+          <select id="run-agent" aria-label="Chọn agent"></select>
+        </label>
+        <p id="run-agent-hint" class="muted"></p>
         <p>Trạng thái: <span class="status-pill" id="run-status">chưa chạy</span></p>
         <label class="field">
           <span>Tốc độ</span>
@@ -991,6 +982,43 @@ async function renderReplay() {
           <p id="replay-lesson" class="lesson-text"></p>
         </div>
       </section>
+
+      <dialog id="wallet-create-dialog" class="console-dialog" aria-labelledby="wallet-create-title">
+        <form id="wallet-form" class="console-form">
+          <h3 id="wallet-create-title">Tạo ví giấy mới</h3>
+          <label class="field"><span>Tên ví</span><input id="wallet-name" type="text" value="Ví giấy" /></label>
+          <label class="field"><span>Vốn đầu (USDT ảo)</span><input id="wallet-start" type="number" min="1" step="1" value="10000" /></label>
+          <label class="field"><span>Giới hạn số tiền mỗi lệnh</span><input id="wallet-notional" type="number" min="1" step="1" placeholder="Để trống nếu không giới hạn" /></label>
+          <label class="field"><span>Tỷ trọng tối đa của đồng (0–1)</span><input id="wallet-share" type="number" min="0.01" max="1" step="0.01" placeholder="Ví dụ 0.5 = 50%" /></label>
+          <div class="dialog-actions">
+            <button type="button" class="ghost" id="wallet-create-cancel">Hủy</button>
+            <button type="submit" class="primary">Tạo ví</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog id="agent-create-dialog" class="console-dialog" aria-labelledby="agent-create-title">
+        <form id="agent-form" class="console-form">
+          <h3 id="agent-create-title">Tạo agent mới</h3>
+          <label class="field"><span>Tên agent</span><input id="agent-name" type="text" value="Agent mẫu" /></label>
+          <label class="field">
+            <span>Loại chiến lược</span>
+            <select id="agent-strategy">
+              <option value="ma-cross">Trường mẫu: cắt trung bình động</option>
+              <option value="local-ai">Agent prompt AI local</option>
+            </select>
+          </label>
+          <p id="agent-cadence" class="muted">Trường mẫu quyết định mỗi nến 5 phút.</p>
+          <label class="field"><span>Prompt (bắt buộc với AI local)</span><textarea id="agent-prompt">Xem nến đã lộ và ví giấy. Chỉ trả buy, sell hoặc hold. Đây là giao dịch giấy, không phải khuyến nghị đầu tư.</textarea></label>
+          <label class="field"><span>Đồng gán cho agent</span><select id="agent-coin"></select></label>
+          <label class="field"><span>Ví gán cho agent</span><select id="agent-wallet"></select></label>
+          <label class="field"><span>Tháng hoặc bộ dữ liệu</span><select id="agent-month"></select></label>
+          <div class="dialog-actions">
+            <button type="button" class="ghost" id="agent-create-cancel">Hủy</button>
+            <button type="submit" class="primary">Tạo agent</button>
+          </div>
+        </form>
+      </dialog>
     `;
     bindConsoleUi();
     showConsolePanel('data');
@@ -1021,10 +1049,26 @@ function bindConsoleUi() {
     state.consoleMonth = event.target.value;
     await refreshReplayStatus();
   });
+  document.getElementById('wallet-create-open')?.addEventListener('click', () => {
+    document.getElementById('wallet-create-dialog')?.showModal();
+  });
+  document.getElementById('wallet-create-cancel')?.addEventListener('click', () => {
+    document.getElementById('wallet-create-dialog')?.close();
+  });
   document.getElementById('wallet-form')?.addEventListener('submit', onCreateWallet);
   document.getElementById('wallet-deposit-btn')?.addEventListener('click', onDepositWallet);
+  document.getElementById('agent-create-open')?.addEventListener('click', () => {
+    document.getElementById('agent-create-dialog')?.showModal();
+  });
+  document.getElementById('agent-create-cancel')?.addEventListener('click', () => {
+    document.getElementById('agent-create-dialog')?.close();
+  });
   document.getElementById('agent-form')?.addEventListener('submit', onCreateAgent);
   document.getElementById('agent-strategy')?.addEventListener('change', paintCadence);
+  document.getElementById('run-agent')?.addEventListener('change', (event) => {
+    state.selectedAgentId = event.target.value || '';
+    paintAgents(state.replayStatus?.agents || []);
+  });
   document.getElementById('run-start')?.addEventListener('click', onConsoleStart);
   document.getElementById('run-pause')?.addEventListener('click', () => runControl('/api/console/run/pause'));
   document.getElementById('run-resume')?.addEventListener('click', () => runControl('/api/console/run/resume'));
@@ -1080,6 +1124,7 @@ function paintConsoleStatus(payload) {
   paintPreview(payload.preview);
   paintConsoleWallets(payload.wallets || [], payload.run);
   paintAgents(payload.agents || []);
+  paintRunAgentSelect(payload.agents || [], payload.wallets || []);
   paintRun(payload.run || {});
   syncConsoleMenu(payload.run || {});
 }
@@ -1302,7 +1347,7 @@ function paintConsoleWallets(wallets, run) {
             </li>`;
         })
         .join('')
-    : '<li class="muted">Chưa có ví. Tạo ví giấy trước khi tạo agent.</li>';
+    : '<li class="muted">Chưa có ví. Bấm <strong>Tạo ví mới</strong> ở trên.</li>';
   list.querySelectorAll('[data-wallet]').forEach((button) => {
     button.addEventListener('click', () => {
       state.selectedWalletId = button.dataset.wallet;
@@ -1314,6 +1359,17 @@ function paintConsoleWallets(wallets, run) {
     });
   });
   paintAgentWalletSelect(wallets);
+  const selected = wallets.find((wallet) => wallet.id === state.selectedWalletId);
+  const selectedLabel = document.getElementById('wallet-selected-label');
+  const depositBox = document.getElementById('wallet-deposit-box');
+  if (selectedLabel) {
+    selectedLabel.textContent = selected
+      ? `Ví đang chọn: ${selected.name} · tiền mặt ${formatUsdt(selected.cash)}`
+      : wallets.length
+        ? 'Chọn một ví trong danh sách để nạp thêm.'
+        : '';
+  }
+  if (depositBox) depositBox.hidden = !selected;
   const flag = document.getElementById('wallet-limit-flag');
   if (flag) {
     flag.textContent = run?.limitBlocked
@@ -1342,13 +1398,55 @@ function paintAgents(agents) {
             </li>`;
         })
         .join('')
-    : '<li class="muted">Chưa có agent. Tạo agent rồi chọn để chạy.</li>';
+    : '<li class="muted">Chưa có agent. Bấm <strong>Tạo agent mới</strong> ở trên.</li>';
   list.querySelectorAll('[data-agent]').forEach((button) => {
     button.addEventListener('click', () => {
       state.selectedAgentId = button.dataset.agent;
+      const runAgent = document.getElementById('run-agent');
+      if (runAgent) runAgent.value = state.selectedAgentId;
       paintAgents(agents);
+      paintRunAgentSelect(agents, state.replayStatus?.wallets || []);
     });
   });
+}
+
+function paintRunAgentSelect(agents, wallets) {
+  const runAgent = document.getElementById('run-agent');
+  if (!runAgent) return;
+  const signature = agents.map((agent) => agent.id).join('\n');
+  if (runAgent.dataset.agentSignature !== signature) {
+    runAgent.innerHTML = agents.length
+      ? agents
+          .map(
+            (agent) =>
+              `<option value="${escapeHtml(agent.id)}">${escapeHtml(agent.name)} · ${escapeHtml(agent.coin.toUpperCase())} · ${escapeHtml(agent.month || 'tháng mặc định')}</option>`,
+          )
+          .join('')
+      : '<option value="">— Chưa có agent —</option>';
+    runAgent.dataset.agentSignature = signature;
+  }
+  const currentOk =
+    state.selectedAgentId && agents.some((agent) => agent.id === state.selectedAgentId);
+  if (currentOk) {
+    if (runAgent.value !== state.selectedAgentId) runAgent.value = state.selectedAgentId;
+  } else if (agents[0]) {
+    state.selectedAgentId = agents[0].id;
+    runAgent.value = agents[0].id;
+  } else {
+    state.selectedAgentId = '';
+    runAgent.value = '';
+  }
+  const hint = document.getElementById('run-agent-hint');
+  const active = agents.find((agent) => agent.id === runAgent.value);
+  if (!hint) return;
+  if (!active) {
+    hint.textContent =
+      'Tạo agent ở mục Agent, rồi chọn agent ở đây trước khi bấm Bắt đầu.';
+    return;
+  }
+  const walletName =
+    wallets.find((wallet) => wallet.id === active.walletId)?.name || active.walletId || '—';
+  hint.textContent = `${active.strategyType === 'local-ai' ? 'AI local' : 'Trường mẫu'} · ví ${walletName} · ${active.decideEveryLabel || ''}`;
 }
 
 function paintRun(run) {
@@ -1480,6 +1578,7 @@ async function onCreateWallet(event) {
       maxEquityShare: document.getElementById('wallet-share')?.value,
     });
     state.selectedWalletId = wallet.id;
+    document.getElementById('wallet-create-dialog')?.close();
     await refreshReplayStatus();
     const agentWallet = document.getElementById('agent-wallet');
     if (agentWallet && [...agentWallet.options].some((option) => option.value === wallet.id)) {
@@ -1516,6 +1615,7 @@ async function onCreateAgent(event) {
       decideEvery: document.getElementById('agent-strategy')?.value === 'local-ai' ? 'hour' : 'candle',
     });
     state.selectedAgentId = agent.id;
+    document.getElementById('agent-create-dialog')?.close();
     await refreshReplayStatus();
   } catch (error) {
     showError(error.message);
@@ -1527,6 +1627,8 @@ async function onConsoleStart() {
   if (summaryCard) summaryCard.hidden = true;
   const summaryBtn = document.getElementById('console-menu-summary');
   if (summaryBtn) summaryBtn.hidden = true;
+  const runAgentEl = document.getElementById('run-agent');
+  if (runAgentEl?.value) state.selectedAgentId = runAgentEl.value;
   try {
     if (!state.selectedAgentId) throw new Error('Chọn agent trước khi bắt đầu.');
     await apiPost('/api/console/run/start', {
