@@ -14,6 +14,10 @@ export function agentsPath(baseDir = DATA_DIR) {
   return path.join(consoleDir(baseDir), 'agents.json');
 }
 
+export function runsPath(baseDir = DATA_DIR) {
+  return path.join(consoleDir(baseDir), 'runs.json');
+}
+
 export function ensureConsoleDir(baseDir = DATA_DIR) {
   if (baseDir === DATA_DIR) ensureDataDir();
   else fs.mkdirSync(baseDir, { recursive: true });

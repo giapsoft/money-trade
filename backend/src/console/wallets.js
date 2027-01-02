@@ -64,6 +64,17 @@ export function depositWallet(id, amount, { baseDir = DATA_DIR } = {}) {
   return publicWallet(wallet);
 }
 
+export function deleteWallet(id, { baseDir = DATA_DIR } = {}) {
+  const store = loadStore(baseDir);
+  const index = store.wallets.findIndex((row) => row.id === id);
+  if (index < 0) {
+    throw new AppError('Không thấy ví giấy này.', { status: 404, code: 'WALLET_MISSING' });
+  }
+  const [removed] = store.wallets.splice(index, 1);
+  saveStore(store, baseDir);
+  return publicWallet(removed);
+}
+
 export function updateWalletLimits(id, input = {}, { baseDir = DATA_DIR } = {}) {
   const store = loadStore(baseDir);
   const wallet = store.wallets.find((row) => row.id === id);

@@ -97,15 +97,19 @@ Provider lạ trả lỗi rõ (`UNKNOWN_PROVIDER`), không làm sập trang.
 
 ## Bảng giao dịch giấy (xem từng bước)
 
-Giao diện chính để xem quá trình trên máy đang chạy app: menu **Dữ liệu**, **Ví giấy**, **Agent**, **Chạy** (và **Tổng kết** khi tháng đã dừng hoặc xong). Mỗi lần chỉ một mục hiện. Trong đó: danh mục đồng, tải nến 5 phút về file local, tạo ví giấy, đặt giới hạn, tạo agent, bắt đầu / tạm dừng / tiếp tục / dừng. Khi tạm dừng có thể chọn giữ, mua hoặc bán bằng tay. Tháng có quyết định tay không phải bài kiểm tra thuần của agent.
+Giao diện chính để xem quá trình trên máy đang chạy app: menu **Dữ liệu**, **Ví giấy**, **Agent**, **Chạy** (và **Tổng kết** khi tháng đã dừng hoặc xong). Mỗi lần chỉ một mục hiện. Trong đó: danh mục đồng, tải nến 5 phút về file local, tạo ví giấy, đặt giới hạn, tạo agent với tên và prompt khởi đầu, bắt đầu / tạm dừng / tiếp tục / dừng. Khi tạm dừng có thể chọn giữ, mua hoặc bán bằng tay, kèm quy mô. Tháng có quyết định tay không phải bài kiểm tra thuần của agent.
 
-Tiền ảo. Khớp ở giá mở cửa nến kế tiếp. Phí 0,10% là giả định demo. Trường mẫu và prompt/model local **không phải khuyến nghị đầu tư**. Giao dịch thật đang tắt.
+Agent là danh tính độc lập. Tạo hoặc sửa agent chỉ lưu tên và prompt. Đồng, ví, tháng và tốc độ chọn lúc bắt đầu lần chạy, không lưu trên agent. Mỗi agent có bộ nhớ riêng theo mã agent. Đổi model hoặc nhà cung cấp local sau này không đổi prompt hay bộ nhớ của agent đó.
 
-Agent prompt AI local mặc định hỏi model một lần mỗi giờ mô phỏng. Nếu API local trên máy đang chạy app không kết nối được, bảng nói rõ và không giả là model đã quyết định. App không tự tải model.
+Mỗi khi thấy giá mới, agent được gửi nến đã lộ của đồng lần chạy, tỷ giá USD/VND nếu có lưu cho nến đó, lịch sử chơi của lần chạy, và kinh nghiệm các tháng trước của chính agent. Nếu chưa lưu tỷ giá lịch sử, ngữ cảnh nói rõ và không bịa tỷ giá. Agent quyết định mua, bán hoặc giữ, kèm số tiền mua hoặc số lượng bán. Khớp dùng quy mô đó, vẫn bị chặn bởi tiền mặt, hàng đang giữ, phí demo và giới hạn ví. Thiếu quy mô thì giữ hoặc từ chối lệnh.
 
-Ví và agent lưu trong `backend/data/console/` (không commit).
+Tiền ảo. Khớp ở giá mở cửa nến kế tiếp. Phí 0,10% là giả định demo. Prompt, kinh nghiệm và chữ của model local **không phải khuyến nghị đầu tư**. Giao dịch thật đang tắt.
 
-Vốn đầu 10.000 USDT ảo. Phí 0,10% là giả định demo, không phải báo giá từ một sàn được cấp phép tại Việt Nam. Trường mẫu cắt trung bình động **không phải khuyến nghị đầu tư**. Chỉ gắn executor giấy; chế độ thật bị từ chối.
+Nếu API local trên máy đang chạy app không kết nối được, bảng nói rõ và không giả là model đã quyết định. Sau lần chạy, agent viết lại kinh nghiệm từ lãi lỗ nếu model trả lời được. Nếu không kết nối được, lần chạy vẫn được lưu và bảng nói việc viết lại không xảy ra. App không tự tải model.
+
+Ví, agent và lịch sử lần chạy lưu trong `backend/data/console/` (không commit). Bộ nhớ agent lưu trong `backend/data/memory/`.
+
+Vốn đầu 10.000 USDT ảo. Phí 0,10% là giả định demo, không phải báo giá từ một sàn được cấp phép tại Việt Nam. Chỉ gắn executor giấy; chế độ thật bị từ chối.
 
 Tải lịch sử rồi chạy CLI từ `backend/`:
 

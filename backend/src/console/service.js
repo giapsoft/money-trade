@@ -7,9 +7,11 @@ import { describeHistory, listDatasets, loadCandleFile } from '../replay/store.j
 import { downloadHistory } from '../replay/download.js';
 import { listReplayMonths, selectReplayMonth } from '../replay/split.js';
 import { monthBoundsUtc } from '../replay/candles.js';
-import { listAgents, createAgent, listConsoleStrategies } from './agents.js';
+import { listAgents, createAgent, getAgent, updateAgent, deleteAgent, publicAgent } from './agents.js';
+import { listMemoryEntries } from '../ai/memory.js';
 import {
   createWallet,
+  deleteWallet,
   depositWallet,
   listWallets,
   publicWallet,
@@ -17,7 +19,9 @@ import {
   getWallet,
 } from './wallets.js';
 import { createConsoleRuntime } from './runtime.js';
+import { getRun, listRuns } from './runs.js';
 import { DATA_DIR } from '../replay/store.js';
+import { findCoin } from '../catalog.js';
 
 const downloadState = {
   status: 'idle',
@@ -55,7 +59,7 @@ export async function getConsoleStatus({ coin = 'btc', month = null, baseDir = D
     download: { ...downloadState },
     wallets: listWallets({ baseDir }),
     agents: listAgents({ baseDir }),
-    strategies: listConsoleStrategies(),
+    runs: listRuns({ baseDir }),
     execution: listExecutionModes(),
     run: consoleRuntime.snapshot(),
     localAi: {
@@ -65,9 +69,9 @@ export async function getConsoleStatus({ coin = 'btc', month = null, baseDir = D
     notes: {
       virtual: 'Tiền trong bảng này là tiền ảo.',
       fee: 'Phí 0,10% là giả định demo, không phải báo giá từ một sàn được cấp phép tại Việt Nam.',
-      advice: 'Trường mẫu, prompt và bài học local không phải khuyến nghị đầu tư.',
+      advice: 'Prompt, bài học và kinh nghiệm của agent không phải khuyến nghị đầu tư.',
       live: 'Giao dịch thật đang tắt.',
-      hourly: 'Agent prompt AI local mặc định hỏi model một lần mỗi giờ mô phỏng, không hỏi mỗi nến 5 phút.',
+      hourly: 'Mỗi khi thấy giá mới, agent nhận nến đã lộ, tỷ giá nếu có, lịch sử chơi và kinh nghiệm tháng trước, rồi quyết định hành động và quy mô.',
       machine: 'AI local chỉ dùng được nếu API chạy trên máy đang mở ứng dụng.',
     },
   };
@@ -147,23 +151,77 @@ export function createConsoleWallet(input) {
 }
 
 export function depositConsoleWallet(id, amount) {
-  assertIdleWalletMutation();
+  assertWalletIdle(id);
   return depositWallet(id, amount);
 }
 
 export function updateConsoleWallet(id, input) {
-  assertIdleWalletMutation();
+  assertWalletIdle(id);
   return updateWalletLimits(id, input);
+}
+
+export function deleteConsoleWallet(id) {
+  assertWalletIdle(id);
+  return deleteWallet(id);
 }
 
 export function createConsoleAgent(input) {
   return createAgent(input);
 }
 
+export function getConsoleAgent(id, { baseDir = DATA_DIR } = {}) {
+  const agent = publicAgent(getAgent(id, { baseDir }));
+  const runs = listRuns({ baseDir, agentId: id });
+  const latest = runs[0] ? getRun(runs[0].id, { baseDir }) : null;
+  return {
+    ...agent,
+    memory: listMemoryEntries(id, { baseDir }),
+    runs,
+    lastShown: latest?.lastShown || null,
+    lastDecisions: latest?.decisions || [],
+    lastRunId: latest?.id || null,
+  };
+}
+
+export function updateConsoleAgent(id, input) {
+  return updateAgent(id, input);
+}
+
+export function deleteConsoleAgent(id) {
+  assertNoActiveRun();
+  return deleteAgent(id);
+}
+
+export function getConsoleRun(id, { baseDir = DATA_DIR } = {}) {
+  return getRun(id, { baseDir });
+}
+
 export function startConsoleRun(input = {}) {
   getExecutor(input.mode || input.executionMode || 'paper');
+  const agentId = String(input.agentId || '').trim();
+  const walletId = String(input.walletId || '').trim();
+  const coin = String(input.coin || '').trim();
+  const month = String(input.month || '').trim();
+  if (!agentId) {
+    throw new AppError('Cần chọn agent để chạy.', { status: 400, code: 'AGENT_REQUIRED' });
+  }
+  if (!walletId) {
+    throw new AppError('Cần chọn ví giấy để chạy.', { status: 400, code: 'WALLET_REQUIRED' });
+  }
+  if (!coin) {
+    throw new AppError('Cần chọn đồng để chạy.', { status: 400, code: 'COIN_REQUIRED' });
+  }
+  if (!findCoin(coin)) {
+    throw new AppError('Đồng này chưa có trong danh mục.', { status: 400, code: 'UNKNOWN_COIN' });
+  }
+  if (!month) {
+    throw new AppError('Cần chọn tháng để chạy.', { status: 400, code: 'MONTH_REQUIRED' });
+  }
   return consoleRuntime.start({
-    agentId: input.agentId,
+    agentId,
+    walletId,
+    coin,
+    month,
     speed: input.speed || 'watch',
     executionMode: input.mode || input.executionMode || 'paper',
   });
@@ -181,8 +239,10 @@ export function stopConsoleRun() {
   return consoleRuntime.stop();
 }
 
-export function manualConsoleDecision(action) {
-  return consoleRuntime.manual(action);
+export function manualConsoleDecision(input = {}) {
+  const action = typeof input === 'string' ? input : input.action;
+  const size = typeof input === 'string' ? {} : input;
+  return consoleRuntime.manual(action, size);
 }
 
 export function requestLiveFromConsole() {
@@ -207,10 +267,25 @@ function previewCutoff({ candles, month, revealedUntil }) {
   return candles.at(-1).t + 1;
 }
 
-function assertIdleWalletMutation() {
-  const status = consoleRuntime.snapshot().status;
-  if (status === 'running' || status === 'paused') {
-    throw new AppError('Đang chạy giấy. Tạm dừng không đổi ví; hãy dừng hẳn trước khi nạp hoặc sửa giới hạn.', {
+function activeRun() {
+  const snap = consoleRuntime.snapshot();
+  if (snap.status === 'running' || snap.status === 'paused') return snap;
+  return null;
+}
+
+function assertNoActiveRun() {
+  if (activeRun()) {
+    throw new AppError('Đang có lần chạy. Dừng hẳn trước khi xóa agent.', {
+      status: 409,
+      code: 'CONSOLE_BUSY',
+    });
+  }
+}
+
+function assertWalletIdle(walletId) {
+  const snap = activeRun();
+  if (snap && snap.walletId === walletId) {
+    throw new AppError('Ví này đang được dùng trong lần chạy. Dừng hẳn trước khi sửa hoặc xóa.', {
       status: 409,
       code: 'CONSOLE_BUSY',
     });
