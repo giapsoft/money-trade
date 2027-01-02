@@ -9,6 +9,27 @@ import {
   listProviders,
 } from './providers/registry.js';
 import { walletService } from './walletService.js';
+import {
+  getReplayStatus,
+  requestLiveExecution,
+  startDownload,
+  startReplay,
+} from './replay/service.js';
+import {
+  createConsoleAgent,
+  createConsoleWallet,
+  depositConsoleWallet,
+  getConsoleStatus,
+  manualConsoleDecision,
+  pauseConsoleRun,
+  previewHistory,
+  requestLiveFromConsole,
+  resumeConsoleRun,
+  startConsoleDownload,
+  startConsoleRun,
+  stopConsoleRun,
+  updateConsoleWallet,
+} from './console/service.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendDir = path.resolve(__dirname, '../../frontend');
@@ -119,6 +140,161 @@ app.get('/api/wallets/:id/transactions', async (req, res, next) => {
   try {
     const transactions = await walletService.listTransactions(req.params.id);
     res.json({ transactions });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/api/replay/status', async (req, res, next) => {
+  try {
+    res.json(await getReplayStatus(req.query.coin || 'btc'));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/replay/download', (req, res, next) => {
+  try {
+    res.json(startDownload(req.body?.coin || req.query.coin || 'btc'));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/replay/start', (req, res, next) => {
+  try {
+    const mode = req.body?.mode || req.body?.executionMode || 'paper';
+    res.json(
+      startReplay({
+        coin: req.body?.coin || 'btc',
+        month: req.body?.month,
+        strategyId: req.body?.strategy || 'ma-cross',
+        executionMode: mode,
+      }),
+    );
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/replay/live', (_req, _res, next) => {
+  try {
+    requestLiveExecution();
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/api/console/status', async (req, res, next) => {
+  try {
+    res.json(
+      await getConsoleStatus({
+        coin: req.query.coin || 'btc',
+        month: req.query.month || null,
+      }),
+    );
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/api/console/preview', (req, res, next) => {
+  try {
+    res.json(
+      previewHistory({
+        coin: req.query.coin || 'btc',
+        month: req.query.month || null,
+        revealedUntil: req.query.revealedUntil || null,
+      }),
+    );
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/console/download', (req, res, next) => {
+  try {
+    res.json(startConsoleDownload(req.body?.coin || req.query.coin || 'btc'));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/console/wallets', (req, res, next) => {
+  try {
+    res.json(createConsoleWallet(req.body || {}));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/console/wallets/:id/deposit', (req, res, next) => {
+  try {
+    res.json(depositConsoleWallet(req.params.id, req.body?.amount));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/console/wallets/:id/limits', (req, res, next) => {
+  try {
+    res.json(updateConsoleWallet(req.params.id, req.body || {}));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/console/agents', (req, res, next) => {
+  try {
+    res.json(createConsoleAgent(req.body || {}));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/console/run/start', (req, res, next) => {
+  try {
+    res.json(startConsoleRun(req.body || {}));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/console/run/pause', (_req, res, next) => {
+  try {
+    res.json(pauseConsoleRun());
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/console/run/resume', (_req, res, next) => {
+  try {
+    res.json(resumeConsoleRun());
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/console/run/stop', (_req, res, next) => {
+  try {
+    res.json(stopConsoleRun());
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/console/run/manual', (req, res, next) => {
+  try {
+    res.json(manualConsoleDecision(req.body?.action));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/console/live', (_req, _res, next) => {
+  try {
+    requestLiveFromConsole();
   } catch (error) {
     next(error);
   }

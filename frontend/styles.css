@@ -20,6 +20,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;
@@ -38,7 +42,7 @@ a {
 }
 
 .app {
-  width: min(760px, 100%);
+  width: min(960px, 100%);
   margin: 0 auto;
   padding: 16px 16px 32px;
 }
@@ -81,6 +85,200 @@ a {
 .brand small {
   color: var(--muted);
   font-weight: 500;
+}
+
+.nav-links {
+  display: flex;
+  gap: 8px;
+}
+
+.nav-links a {
+  min-height: var(--tap);
+  display: inline-flex;
+  align-items: center;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  text-decoration: none;
+  color: var(--text);
+  background: var(--bg-elev);
+}
+
+.nav-links a[aria-current="page"] {
+  border-color: var(--accent-dim);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.progress-grid,
+.summary-list {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+}
+
+.progress-grid div,
+.summary-list div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--bg-row);
+  border-radius: 12px;
+}
+
+.progress-grid dt,
+.summary-list dt {
+  color: var(--muted);
+}
+
+.progress-grid dd,
+.summary-list dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  text-align: right;
+}
+
+.replay-actions,
+.console-actions,
+.manual-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.console-grid {
+  display: grid;
+  gap: 12px;
+}
+
+.console-form {
+  display: grid;
+  gap: 8px;
+}
+
+.field input,
+.field textarea {
+  min-height: var(--tap);
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--bg-elev);
+  color: var(--text);
+  font: inherit;
+  padding: 10px 12px;
+}
+
+.field textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
+.coin-catalog {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 0;
+}
+
+.wallet-list,
+.agent-list,
+.event-log {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.coin-chip,
+.wallet-card,
+.agent-card,
+.event-row {
+  padding: 10px 12px;
+  background: var(--bg-row);
+  border-radius: 12px;
+  border: 1px solid transparent;
+}
+
+.coin-chip {
+  width: auto;
+  display: inline-flex;
+  gap: 6px;
+}
+
+button.wallet-card,
+button.agent-card {
+  width: 100%;
+  text-align: left;
+  min-height: var(--tap);
+  cursor: pointer;
+}
+
+.agent-card[aria-selected="true"],
+.wallet-card[aria-selected="true"] {
+  border-color: var(--accent-dim);
+}
+
+.event-log {
+  max-height: 280px;
+  overflow: auto;
+}
+
+.event-row.manual {
+  border-color: var(--warn);
+}
+
+.event-row.reject {
+  border-color: #7a3038;
+}
+
+.preview-closes {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--bg-row);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+@media (min-width: 720px) {
+  .console-grid.two {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.check-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.check-row input {
+  margin-top: 4px;
+  width: 18px;
+  height: 18px;
+}
+
+.lesson-text {
+  white-space: pre-wrap;
+  line-height: 1.45;
+}
+
+.summary-list dd {
+  max-width: 62%;
 }
 
 .topbar-actions {

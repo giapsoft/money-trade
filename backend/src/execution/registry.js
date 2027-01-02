@@ -2,7 +2,7 @@ import { AppError } from '../errors.js';
 import { PaperExecutor } from './PaperExecutor.js';
 
 /**
- * Only paper execution is wired. Live trading stays unwired on purpose:
+ * Only paper execution is wired. Live / real trading stays disabled:
  * a later live executor must be a new class, not a flag on PaperExecutor.
  */
 const executors = {
@@ -13,9 +13,9 @@ const instances = new Map();
 
 export function getExecutor(mode = 'paper') {
   const key = String(mode || 'paper').trim().toLowerCase();
-  if (key === 'live') {
+  if (key === 'live' || key === 'real') {
     throw new AppError(
-      'Giao dịch thật chưa được bật. Hiện chỉ hỗ trợ ví giấy (paper).',
+      'Giao dịch thật chưa được bật. Bản này chỉ khớp lệnh giấy (tiền ảo).',
       { status: 400, code: 'LIVE_DISABLED' },
     );
   }
@@ -29,4 +29,11 @@ export function getExecutor(mode = 'paper') {
     instances.set(key, executors[key]());
   }
   return instances.get(key);
+}
+
+export function listExecutionModes() {
+  return [
+    { id: 'paper', name: 'Giấy (tiền ảo)', enabled: true },
+    { id: 'live', name: 'Thật', enabled: false },
+  ];
 }
