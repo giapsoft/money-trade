@@ -78,9 +78,15 @@ Danh sách theo dõi lưu trên trình duyệt (`localStorage`). Mặc định B
 
 Provider lạ trả lỗi rõ (`UNKNOWN_PROVIDER`), không làm sập trang.
 
-## Xem lại một tháng (tiền ảo)
+## Bảng giao dịch giấy (xem từng bước)
 
-Bản demo nhỏ: một agent theo luật, BTC, nến 5 phút. Lịch sử khoảng 2 năm được tải **một lần** từ `https://data-api.binance.vision` vào `backend/data/` (không commit). Năm cũ là lịch sử agent được xem. Một tháng đủ trong năm mới hơn được phát lại. Ở nến T, agent chỉ thấy nến có thời gian `<= T`. Quyết định theo giá đóng cửa; khớp ở giá mở cửa nến kế tiếp. Hết tháng mà còn vị thế thì đánh giá theo giá đóng cửa nến cuối.
+Giao diện chính để xem quá trình trên máy đang chạy app: danh mục đồng, tải nến 5 phút về file local, tạo ví giấy, đặt giới hạn, tạo agent, bắt đầu / tạm dừng / tiếp tục / dừng. Khi tạm dừng có thể chọn giữ, mua hoặc bán bằng tay. Tháng có quyết định tay không phải bài kiểm tra thuần của agent.
+
+Tiền ảo. Khớp ở giá mở cửa nến kế tiếp. Phí 0,10% là giả định demo. Trường mẫu và prompt/model local **không phải khuyến nghị đầu tư**. Giao dịch thật đang tắt.
+
+Agent prompt AI local mặc định hỏi model một lần mỗi giờ mô phỏng. Nếu API local trên máy đang chạy app không kết nối được, bảng nói rõ và không giả là model đã quyết định. App không tự tải model.
+
+Ví và agent lưu trong `backend/data/console/` (không commit).
 
 Vốn đầu 10.000 USDT ảo. Phí 0,10% là giả định demo, không phải báo giá từ một sàn được cấp phép tại Việt Nam. Trường mẫu cắt trung bình động **không phải khuyến nghị đầu tư**. Chỉ gắn executor giấy; chế độ thật bị từ chối.
 

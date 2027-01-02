@@ -1,10 +1,12 @@
 import { AppError } from '../errors.js';
 import { MovingAverageSchool } from './MovingAverageSchool.js';
 import { LOCAL_HOURLY_NOTE, LocalHourlySchool } from './LocalHourlySchool.js';
+import { LOCAL_PROMPT_NOTE, LocalPromptSchool } from './LocalPromptSchool.js';
 
 const schools = {
   'ma-cross': () => new MovingAverageSchool(),
   'local-hourly': (options) => new LocalHourlySchool(options),
+  'local-ai': (options) => new LocalPromptSchool(options),
 };
 
 export function getStrategy(id = 'ma-cross', options = {}) {
@@ -31,6 +33,13 @@ export function listStrategies() {
       name: 'Thử nghiệm: model local mỗi giờ mô phỏng',
       note: LOCAL_HOURLY_NOTE,
       default: false,
+    },
+    {
+      id: 'local-ai',
+      name: 'Agent prompt AI local',
+      note: LOCAL_PROMPT_NOTE,
+      default: false,
+      decideEvery: 'hour',
     },
   ];
 }

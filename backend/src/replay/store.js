@@ -64,6 +64,18 @@ export function loadCandleFile(coin = 'btc') {
   return value;
 }
 
+export function listDatasets() {
+  ensureDataDir();
+  if (!fs.existsSync(DATA_DIR)) return [];
+  return fs
+    .readdirSync(DATA_DIR)
+    .filter((name) => name.endsWith('usdt-5m.json'))
+    .map((name) => name.replace(/usdt-5m\.json$/, ''))
+    .filter(Boolean)
+    .map((coin) => describeHistory(coin))
+    .filter((row) => row.exists);
+}
+
 export function describeHistory(coin = 'btc') {
   if (!historyExists(coin)) {
     return { exists: false, coin, path: candleFilePath(coin) };

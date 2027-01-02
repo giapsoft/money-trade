@@ -1,6 +1,6 @@
 import { AppError } from '../errors.js';
 import { getStrategy } from '../agents/registry.js';
-import { buyAllQuantity, roundCash, roundQty } from '../execution/PaperExecutor.js';
+import { DEMO_FEE_RATE, buyAllQuantity, roundCash, roundQty } from '../execution/PaperExecutor.js';
 import { getExecutor } from '../execution/registry.js';
 import { VisibleCandles } from './candles.js';
 
@@ -154,20 +154,31 @@ export async function runMonthReplay({
   };
 }
 
-function tryFill({ executor, wallet, pending, price, coin, decisionTime, fillTime }) {
+export function tryFill({ executor, wallet, pending, price, coin, decisionTime, fillTime }) {
   try {
     let quantity = 0;
     if (pending.action === 'buy') {
       if (Number(wallet.holdings[coin] || 0) > 0) {
-        throw new AppError('Ví giấy đang giữ BTC. Trường mẫu chỉ mua khi ví trống.', {
-          status: 400,
-          code: 'ALREADY_LONG',
-        });
+        throw new AppError(
+          `Ví giấy đang giữ ${String(coin || 'btc').toUpperCase()}. Trường mẫu chỉ mua khi ví trống.`,
+          {
+            status: 400,
+            code: 'ALREADY_LONG',
+          },
+        );
       }
       quantity = buyAllQuantity(wallet.cash, price);
     } else {
       quantity = roundQty(wallet.holdings[coin] || 0);
     }
+    assertWalletLimits({
+      wallet,
+      side: pending.action,
+      quantity,
+      price,
+      coin,
+      limits: pending.limits,
+    });
     const fill = executor.execute({
       wallet,
       side: pending.action,
@@ -190,12 +201,50 @@ function tryFill({ executor, wallet, pending, price, coin, decisionTime, fillTim
         reason: error.message,
         time: fillTime,
         code: error.code || 'FILL_REJECTED',
+        limitBlocked: error.code === 'MAX_NOTIONAL' || error.code === 'MAX_EQUITY_SHARE',
       },
     };
   }
 }
 
-function publicWallet(wallet, markPrice, coin) {
+/**
+ * Optional paper limits. Null/undefined means no extra cap.
+ * Existing month replay does not pass limits, so buy-all behavior stays.
+ */
+export function assertWalletLimits({ wallet, side, quantity, price, coin, limits } = {}) {
+  if (!limits) return;
+  const fillPrice = Number(price);
+  const qty = Number(quantity);
+  if (!Number.isFinite(fillPrice) || fillPrice <= 0 || !Number.isFinite(qty) || qty <= 0) return;
+
+  const notional = roundCash(qty * fillPrice);
+  const maxNotional = limits.maxNotional;
+  if (maxNotional != null && Number.isFinite(Number(maxNotional)) && notional - Number(maxNotional) > 1e-8) {
+    throw new AppError(
+      `Giới hạn số tiền mỗi lệnh: lệnh ${notional} USDT vượt mức ${maxNotional} USDT. Lệnh bị từ chối.`,
+      { status: 400, code: 'MAX_NOTIONAL' },
+    );
+  }
+
+  if (side !== 'buy') return;
+  const maxShare = limits.maxEquityShare;
+  if (maxShare == null || !Number.isFinite(Number(maxShare))) return;
+
+  const fee = roundCash(notional * DEMO_FEE_RATE);
+  const held = roundQty(wallet.holdings?.[coin] || 0);
+  const nextQty = roundQty(held + qty);
+  const nextCash = roundCash(Number(wallet.cash || 0) - notional - fee);
+  const equity = nextCash + nextQty * fillPrice;
+  const share = equity > 0 ? (nextQty * fillPrice) / equity : 1;
+  if (share - Number(maxShare) > 1e-8) {
+    throw new AppError(
+      `Giới hạn tỷ trọng đồng: sau lệnh, đồng chiếm ${(share * 100).toFixed(1)}% tài sản, vượt mức ${(Number(maxShare) * 100).toFixed(1)}%. Lệnh bị từ chối.`,
+      { status: 400, code: 'MAX_EQUITY_SHARE' },
+    );
+  }
+}
+
+export function publicWallet(wallet, markPrice, coin) {
   const qty = roundQty(wallet.holdings[coin] || 0);
   const equity = roundCash(wallet.cash + qty * Number(markPrice || 0));
   return {
@@ -207,10 +256,16 @@ function publicWallet(wallet, markPrice, coin) {
   };
 }
 
-function normalizeDecision(decision) {
+export function normalizeDecision(decision) {
   const action = String(decision?.action || 'hold').toLowerCase();
+  const extra = {
+    modelDecided: decision?.modelDecided,
+    modelReply: decision?.modelReply || decision?.raw || null,
+    unreachable: Boolean(decision?.unreachable),
+    source: decision?.source || null,
+  };
   if (action === 'buy' || action === 'sell' || action === 'hold') {
-    return { action, reason: decision?.reason || '' };
+    return { action, reason: decision?.reason || '', ...extra };
   }
-  return { action: 'hold', reason: 'Hành động không hợp lệ, giữ nguyên.' };
+  return { action: 'hold', reason: 'Hành động không hợp lệ, giữ nguyên.', ...extra };
 }

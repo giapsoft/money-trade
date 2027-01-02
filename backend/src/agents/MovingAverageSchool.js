@@ -52,7 +52,8 @@ export class MovingAverageSchool extends Strategy {
       return { action: 'hold', reason: 'Chưa đủ nến để tính trung bình động.' };
     }
 
-    const held = Number(ctx.wallet?.holdings?.btc || 0) > 0;
+    const coin = ctx.coin || 'btc';
+    const held = Number(ctx.wallet?.holdings?.[coin] || 0) > 0;
     const crossedUp = prevShort <= prevLong && shortMa > longMa;
     const crossedDown = prevShort >= prevLong && shortMa < longMa;
 

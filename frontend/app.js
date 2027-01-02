@@ -16,6 +16,10 @@ const state = {
   loading: false,
   replayStatus: null,
   replayPoll: null,
+  consoleCoin: 'btc',
+  consoleMonth: '',
+  selectedAgentId: '',
+  selectedWalletId: '',
 };
 
 const viewEl = document.getElementById('view');
@@ -196,7 +200,7 @@ function paintHome() {
         <button type="button" class="ghost" id="refresh-home">Làm mới</button>
       </div>
       <p class="muted">Cập nhật: ${formatTime(state.quotes?.updatedAt)}${state.quotes?.cached ? ' · bộ nhớ đệm' : ''}</p>
-      <p><a href="#/replay">Xem lại một tháng giao dịch giấy (tiền ảo)</a></p>
+      <p><a href="#/replay">Mở bảng giao dịch giấy (tiền ảo, xem từng bước)</a></p>
       ${
         rows
           ? `<ul class="coin-list">${rows}</ul>`
@@ -431,146 +435,505 @@ function savePrefs() {
 }
 
 async function renderReplay() {
-  if (!document.getElementById('replay-root')) {
+  if (!document.getElementById('console-root')) {
     viewEl.innerHTML = `
-      <section class="card" id="replay-root">
-        <h1>Xem lại một tháng</h1>
-        <p class="muted">Tiền ảo. Một đồng: BTC. Nến 5 phút đọc từ file trên máy, không gọi sàn mỗi nến.</p>
+      <section class="card" id="console-root">
+        <h1>Bảng giao dịch giấy</h1>
+        <p class="muted">Xem từng bước trên máy đang chạy ứng dụng. Tiền ảo. Giao dịch thật đang tắt. Không nối ví hay sàn.</p>
         <p class="muted">Phí 0,10% giá trị lệnh là giả định demo, không phải báo giá từ một sàn được cấp phép tại Việt Nam.</p>
-        <p class="muted">Trường mẫu: cắt trung bình động ngắn/dài. Không phải khuyến nghị đầu tư. Agent được giữ, mua hoặc bán; không bắt buộc giao dịch mỗi nến.</p>
-        <p class="muted">Giao dịch thật đang tắt. Không nối ví hay sàn.</p>
-        <p id="replay-history" class="muted">Đang kiểm tra file lịch sử…</p>
-        <p id="replay-ai-status" class="muted">Đang kiểm tra API AI local trên máy đang chạy ứng dụng…</p>
+        <p class="muted">Trường mẫu, prompt và chữ của model local không phải khuyến nghị đầu tư.</p>
+        <p id="console-ai-status" class="muted">Đang kiểm tra API AI local trên máy đang chạy ứng dụng…</p>
+      </section>
+
+      <section class="card">
+        <h2>1. Dữ liệu</h2>
+        <p class="muted">Danh mục đồng đã có trong ứng dụng. Tải nến 5 phút về file trên máy này.</p>
+        <div id="console-catalog" class="coin-catalog" aria-label="Danh mục đồng"></div>
+        <label class="field">
+          <span>Đồng để tải hoặc xem</span>
+          <select id="console-coin" aria-label="Chọn đồng"></select>
+        </label>
+        <div class="console-actions">
+          <button type="button" class="ghost" id="console-download">Tải lịch sử 5 phút</button>
+        </div>
+        <p id="console-download-status" class="muted"></p>
+        <p id="console-history" class="muted"></p>
+        <label class="field">
+          <span>Bộ dữ liệu đã tải</span>
+          <select id="console-dataset" aria-label="Chọn bộ dữ liệu"></select>
+        </label>
         <label class="field">
           <span>Tháng xem lại</span>
-          <select id="replay-month" aria-label="Chọn tháng xem lại"></select>
+          <select id="console-month" aria-label="Chọn tháng"></select>
         </label>
-        <label class="check-row">
-          <input type="checkbox" id="replay-hourly" />
-          <span>Thử nghiệm: hỏi model local mỗi giờ mô phỏng (tắt mặc định). Tháng 31 ngày khoảng 744 lần gọi, chậm hơn nhiều so với trường mẫu. Không phải khuyến nghị đầu tư.</span>
-        </label>
-        <div class="replay-actions">
-          <button type="button" class="ghost" id="replay-download">Tải hoặc xác nhận lịch sử</button>
-          <button type="button" class="primary" id="replay-start">Bắt đầu xem lại</button>
+        <p id="console-preview-note" class="muted"></p>
+        <div class="chart-wrap" id="console-preview-chart"></div>
+        <p id="console-preview-closes" class="preview-closes"></p>
+      </section>
+
+      <section class="card">
+        <h2>2. Ví giấy</h2>
+        <form id="wallet-form" class="console-form">
+          <label class="field"><span>Tên ví</span><input id="wallet-name" type="text" value="Ví giấy" /></label>
+          <label class="field"><span>Vốn đầu (USDT ảo)</span><input id="wallet-start" type="number" min="1" step="1" value="10000" /></label>
+          <label class="field"><span>Giới hạn số tiền mỗi lệnh</span><input id="wallet-notional" type="number" min="1" step="1" placeholder="Để trống nếu không giới hạn" /></label>
+          <label class="field"><span>Tỷ trọng tối đa của đồng (0–1)</span><input id="wallet-share" type="number" min="0.01" max="1" step="0.01" placeholder="Ví dụ 0.5 = 50%" /></label>
+          <button type="submit" class="primary">Tạo ví giấy</button>
+        </form>
+        <div class="console-grid two">
+          <label class="field"><span>Nạp thêm tiền ảo</span><input id="wallet-deposit" type="number" min="1" step="1" value="1000" /></label>
+          <button type="button" class="ghost" id="wallet-deposit-btn">Nạp vào ví đang chọn</button>
         </div>
-        <p id="replay-download-status" class="muted"></p>
+        <ul id="wallet-list" class="wallet-list"></ul>
+        <p id="wallet-limit-flag" class="muted"></p>
       </section>
-      <section class="card" id="replay-progress-card">
-        <h2>Tiến độ</h2>
+
+      <section class="card">
+        <h2>3. Agent</h2>
+        <form id="agent-form" class="console-form">
+          <label class="field"><span>Tên agent</span><input id="agent-name" type="text" value="Agent mẫu" /></label>
+          <label class="field">
+            <span>Loại chiến lược</span>
+            <select id="agent-strategy">
+              <option value="ma-cross">Trường mẫu: cắt trung bình động</option>
+              <option value="local-ai">Agent prompt AI local</option>
+            </select>
+          </label>
+          <p id="agent-cadence" class="muted">Trường mẫu quyết định mỗi nến 5 phút.</p>
+          <label class="field"><span>Prompt (bắt buộc với AI local)</span><textarea id="agent-prompt">Xem nến đã lộ và ví giấy. Chỉ trả buy, sell hoặc hold. Đây là giao dịch giấy, không phải khuyến nghị đầu tư.</textarea></label>
+          <label class="field"><span>Đồng gán cho agent</span><select id="agent-coin"></select></label>
+          <label class="field"><span>Ví gán cho agent</span><select id="agent-wallet"></select></label>
+          <label class="field"><span>Tháng hoặc bộ dữ liệu</span><select id="agent-month"></select></label>
+          <button type="submit" class="primary">Tạo agent</button>
+        </form>
+        <ul id="agent-list" class="agent-list"></ul>
+      </section>
+
+      <section class="card">
+        <h2>4. Chạy và theo dõi</h2>
+        <p>Trạng thái: <span class="status-pill" id="run-status">chưa chạy</span></p>
+        <label class="field">
+          <span>Tốc độ</span>
+          <select id="run-speed">
+            <option value="watch" selected>Chậm để xem (khoảng 80 ms mỗi nến)</option>
+            <option value="fast">Nhanh nhất có thể, vẫn tạm dừng được</option>
+          </select>
+        </label>
+        <div class="console-actions">
+          <button type="button" class="primary" id="run-start">Bắt đầu</button>
+          <button type="button" class="ghost" id="run-pause">Tạm dừng</button>
+          <button type="button" class="ghost" id="run-resume">Tiếp tục</button>
+          <button type="button" class="danger" id="run-stop">Dừng</button>
+        </div>
+        <div class="manual-actions" id="manual-box" hidden>
+          <p class="muted">Đang tạm dừng. Chọn tay cho nến hiện tại, rồi bấm Tiếp tục. Quyết định tay được ghi trong nhật ký.</p>
+          <button type="button" class="ghost" data-manual="hold">Giữ</button>
+          <button type="button" class="ghost" data-manual="buy">Mua</button>
+          <button type="button" class="ghost" data-manual="sell">Bán</button>
+        </div>
         <dl class="progress-grid">
-          <div><dt>Nến</dt><dd id="replay-index">—</dd></div>
-          <div><dt>Giờ mô phỏng</dt><dd id="replay-time">—</dd></div>
-          <div><dt>Tiền mặt ảo</dt><dd id="replay-cash">—</dd></div>
-          <div><dt>BTC giấy</dt><dd id="replay-holdings">—</dd></div>
-          <div><dt>Tài sản ảo</dt><dd id="replay-equity">—</dd></div>
+          <div><dt>Giờ mô phỏng</dt><dd id="run-time">—</dd></div>
+          <div><dt>Nến</dt><dd id="run-index">—</dd></div>
+          <div><dt>Giá</dt><dd id="run-price">—</dd></div>
+          <div><dt>Quyết định</dt><dd id="run-decision">—</dd></div>
+          <div><dt>Lý do / model</dt><dd id="run-reason">—</dd></div>
+          <div><dt>Ai quyết định</dt><dd id="run-who">—</dd></div>
+          <div><dt>Lệnh chờ</dt><dd id="run-pending">—</dd></div>
+          <div><dt>Giá khớp</dt><dd id="run-fill">—</dd></div>
+          <div><dt>Phí</dt><dd id="run-fee">—</dd></div>
+          <div><dt>Tiền mặt ảo</dt><dd id="run-cash">—</dd></div>
+          <div><dt>Đang giữ</dt><dd id="run-holdings">—</dd></div>
+          <div><dt>Tài sản ảo</dt><dd id="run-equity">—</dd></div>
+          <div><dt>Giới hạn chặn lệnh</dt><dd id="run-limit">—</dd></div>
         </dl>
+        <p id="run-hold-summary" class="muted"></p>
+        <button type="button" class="ghost" id="run-hold-inspect" hidden>Xem lần giữ gần nhất</button>
+        <p id="run-hold-detail" class="muted" hidden></p>
+        <h3>Nhật ký</h3>
+        <ul id="event-log" class="event-log"></ul>
       </section>
+
       <section class="card" id="replay-summary-card" hidden>
-        <h2>Tổng kết tháng</h2>
+        <h2>Tổng kết</h2>
         <dl class="summary-list" id="replay-summary"></dl>
         <p class="muted" id="replay-summary-note"></p>
         <h3>Bài học sau tháng</h3>
         <p id="replay-lesson" class="lesson-text"></p>
       </section>
     `;
-    document.getElementById('replay-download')?.addEventListener('click', onReplayDownload);
-    document.getElementById('replay-start')?.addEventListener('click', onReplayStart);
+    bindConsoleUi();
   }
   await refreshReplayStatus();
   startReplayPoll();
 }
 
+function bindConsoleUi() {
+  document.getElementById('console-download')?.addEventListener('click', onConsoleDownload);
+  document.getElementById('console-coin')?.addEventListener('change', async (event) => {
+    state.consoleCoin = event.target.value;
+    await refreshReplayStatus();
+  });
+  document.getElementById('console-dataset')?.addEventListener('change', async (event) => {
+    state.consoleCoin = event.target.value;
+    const coinSelect = document.getElementById('console-coin');
+    if (coinSelect) coinSelect.value = state.consoleCoin;
+    await refreshReplayStatus();
+  });
+  document.getElementById('console-month')?.addEventListener('change', async (event) => {
+    state.consoleMonth = event.target.value;
+    await refreshReplayStatus();
+  });
+  document.getElementById('wallet-form')?.addEventListener('submit', onCreateWallet);
+  document.getElementById('wallet-deposit-btn')?.addEventListener('click', onDepositWallet);
+  document.getElementById('agent-form')?.addEventListener('submit', onCreateAgent);
+  document.getElementById('agent-strategy')?.addEventListener('change', paintCadence);
+  document.getElementById('run-start')?.addEventListener('click', onConsoleStart);
+  document.getElementById('run-pause')?.addEventListener('click', () => runControl('/api/console/run/pause'));
+  document.getElementById('run-resume')?.addEventListener('click', () => runControl('/api/console/run/resume'));
+  document.getElementById('run-stop')?.addEventListener('click', () => runControl('/api/console/run/stop'));
+  document.getElementById('run-hold-inspect')?.addEventListener('click', () => {
+    const detail = document.getElementById('run-hold-detail');
+    if (detail) detail.hidden = !detail.hidden;
+  });
+  document.querySelectorAll('[data-manual]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      try {
+        await apiPost('/api/console/run/manual', { action: button.dataset.manual });
+        await refreshReplayStatus();
+      } catch (error) {
+        showError(error.message);
+      }
+    });
+  });
+  paintCadence();
+}
+
+function paintCadence() {
+  const strategy = document.getElementById('agent-strategy')?.value;
+  const el = document.getElementById('agent-cadence');
+  if (!el) return;
+  el.textContent =
+    strategy === 'local-ai'
+      ? 'Mặc định: agent prompt AI local hỏi model một lần mỗi giờ mô phỏng, không hỏi mỗi nến 5 phút. Nếu API local không kết nối được, bảng sẽ nói rõ và không giả là model đã quyết định.'
+      : 'Trường mẫu quyết định mỗi nến 5 phút. Không phải khuyến nghị đầu tư.';
+}
+
 async function refreshReplayStatus() {
   try {
-    const payload = await api('/api/replay/status?coin=btc');
+    const coin = state.consoleCoin || 'btc';
+    const month = state.consoleMonth || '';
+    const payload = await api(
+      `/api/console/status?coin=${encodeURIComponent(coin)}&month=${encodeURIComponent(month)}`,
+    );
     state.replayStatus = payload;
-    paintReplayStatus(payload);
+    paintConsoleStatus(payload);
     bannerEl.hidden = true;
   } catch (error) {
     showError(error.message);
   }
 }
 
-function paintReplayStatus(payload) {
-  const historyEl = document.getElementById('replay-history');
-  const monthEl = document.getElementById('replay-month');
-  const downloadEl = document.getElementById('replay-download-status');
-  const aiEl = document.getElementById('replay-ai-status');
-  if (!historyEl || !monthEl) return;
+function paintConsoleStatus(payload) {
+  if (!document.getElementById('console-root')) return;
+  paintAi(payload.localAi);
+  paintCatalog(payload.catalog || []);
+  paintCoinSelects(payload);
+  paintDownload(payload);
+  paintPreview(payload.preview);
+  paintWallets(payload.wallets || [], payload.run);
+  paintAgents(payload.agents || []);
+  paintRun(payload.run || {});
+}
 
-  if (aiEl) {
-    const ai = payload.localAi || {};
-    if (ai.reachable) {
-      const version = ai.version ? `phiên bản ${ai.version}` : 'API không trả phiên bản';
-      const models = ai.models?.length ? ai.models.join(', ') : 'chưa thấy model nào';
-      aiEl.textContent = `AI local: kết nối được. ${version}. Model cấu hình: ${ai.model || '—'}. Model đã cài: ${models}.`;
-    } else {
-      aiEl.textContent = ai.text || 'AI local: không kết nối được trên máy đang chạy ứng dụng.';
-    }
-  }
-
-  if (payload.history?.exists) {
-    historyEl.textContent =
-      `Đã có file lịch sử: ${payload.history.candleCount} nến BTCUSDT 5 phút` +
-      ` (${formatMs(payload.history.from)} → ${formatMs(payload.history.to)}).`;
+function paintAi(ai = {}) {
+  const aiEl = document.getElementById('console-ai-status');
+  if (!aiEl) return;
+  if (ai.reachable) {
+    const version = ai.version ? `phiên bản ${ai.version}` : 'API không trả phiên bản';
+    const models = ai.models?.length ? ai.models.join(', ') : 'chưa thấy model nào';
+    aiEl.textContent = `AI local: kết nối được trên máy đang chạy ứng dụng. ${version}. Model cấu hình: ${ai.model || '—'}. Model đã cài: ${models}.`;
   } else {
-    historyEl.textContent = 'Chưa có file lịch sử trên máy. Bấm tải trước khi xem lại.';
+    aiEl.textContent =
+      ai.text ||
+      'AI local: không kết nối được trên máy đang chạy ứng dụng. Agent prompt sẽ không giả là model đã quyết định.';
+  }
+}
+
+function paintCatalog(catalog) {
+  const box = document.getElementById('console-catalog');
+  if (!box) return;
+  box.innerHTML = catalog
+    .map(
+      (coin) =>
+        `<div class="coin-chip"><strong>${escapeHtml(coin.symbol)}</strong> · ${escapeHtml(coin.name)}</div>`,
+    )
+    .join('');
+}
+
+function paintCoinSelects(payload) {
+  const catalog = payload.catalog || [];
+  const coinSelect = document.getElementById('console-coin');
+  const agentCoin = document.getElementById('agent-coin');
+  const options = catalog
+    .map((coin) => `<option value="${coin.id}">${escapeHtml(coin.symbol)} · ${escapeHtml(coin.name)}</option>`)
+    .join('');
+  if (coinSelect && coinSelect.dataset.ready !== '1') {
+    coinSelect.innerHTML = options;
+    coinSelect.dataset.ready = '1';
+  }
+  if (agentCoin && agentCoin.dataset.ready !== '1') {
+    agentCoin.innerHTML = options;
+    agentCoin.dataset.ready = '1';
+  }
+  if (coinSelect) coinSelect.value = state.consoleCoin || 'btc';
+  if (agentCoin && !agentCoin.value) agentCoin.value = state.consoleCoin || 'btc';
+
+  const dataset = document.getElementById('console-dataset');
+  if (dataset) {
+    const rows = payload.datasets || [];
+    dataset.innerHTML = rows.length
+      ? rows
+          .map(
+            (row) =>
+              `<option value="${row.coin}">${escapeHtml(String(row.coin).toUpperCase())} · ${row.candleCount} nến</option>`,
+          )
+          .join('')
+      : '<option value="">Chưa có file đã tải</option>';
+    if (rows.some((row) => row.coin === state.consoleCoin)) dataset.value = state.consoleCoin;
   }
 
   const months = payload.months || [];
-  const current = monthEl.value || payload.defaultMonth || '';
-  monthEl.innerHTML = months
+  const monthSelect = document.getElementById('console-month');
+  const agentMonth = document.getElementById('agent-month');
+  const monthHtml = months
     .map((item) => `<option value="${item.month}">${item.month} · ${item.candleCount} nến</option>`)
     .join('');
-  if (months.some((item) => item.month === current)) monthEl.value = current;
-  else if (payload.defaultMonth) monthEl.value = payload.defaultMonth;
-
-  if (payload.download?.status === 'running') {
-    downloadEl.textContent = `Đang tải… ${payload.download.candleCount || 0} nến, ${payload.download.pages || 0} trang.`;
-  } else if (payload.download?.status === 'done') {
-    downloadEl.textContent = `Tải xong ${payload.download.candleCount} nến.`;
-  } else if (payload.download?.status === 'error') {
-    downloadEl.textContent = payload.download.error;
+  if (monthSelect) {
+    const current = state.consoleMonth || monthSelect.value || payload.defaultMonth || '';
+    monthSelect.innerHTML = monthHtml;
+    if (months.some((item) => item.month === current)) monthSelect.value = current;
+    else if (payload.defaultMonth) monthSelect.value = payload.defaultMonth;
+    state.consoleMonth = monthSelect.value;
   }
-
-  paintReplayProgress(payload.replay);
+  if (agentMonth) {
+    const current = agentMonth.value || state.consoleMonth || payload.defaultMonth || '';
+    agentMonth.innerHTML = monthHtml;
+    if (months.some((item) => item.month === current)) agentMonth.value = current;
+  }
 }
 
-function paintReplayProgress(job) {
-  if (!job) return;
-  const progress = job.progress || {};
-  setText('replay-index', progress.total ? `${progress.index || 0} / ${progress.total}` : '—');
-  setText('replay-time', progress.time ? formatMs(progress.time) : '—');
-  setText('replay-cash', progress.cash == null ? '—' : formatUsdt(progress.cash));
-  setText('replay-holdings', progress.holdings == null ? '—' : String(progress.holdings));
-  setText('replay-equity', progress.equity == null ? '—' : formatUsdt(progress.equity));
+function paintDownload(payload) {
+  const historyEl = document.getElementById('console-history');
+  const downloadEl = document.getElementById('console-download-status');
+  if (payload.history?.exists) {
+    historyEl.textContent =
+      `File trên máy: ${payload.history.candleCount} nến ${String(payload.history.symbol || payload.coin).toUpperCase()} 5 phút` +
+      ` (${formatMs(payload.history.from)} → ${formatMs(payload.history.to)}). Đường dẫn: ${payload.history.path}`;
+  } else {
+    historyEl.textContent = 'Chưa có file lịch sử cho đồng này. Bấm tải trước khi chạy.';
+  }
+  const job = payload.download || {};
+  if (job.status === 'running') {
+    downloadEl.textContent =
+      `Đang tải ${String(job.coin || '').toUpperCase()}… ${job.pages || 0} trang, ${job.candleCount || 0} nến` +
+      `${job.from ? `, ${formatMs(job.from)} → ${formatMs(job.to)}` : ''}.`;
+  } else if (job.status === 'done') {
+    downloadEl.textContent =
+      `Tải xong ${job.candleCount} nến` +
+      `${job.from ? ` (${formatMs(job.from)} → ${formatMs(job.to)})` : ''}.`;
+  } else if (job.status === 'error') {
+    downloadEl.textContent = job.error;
+  }
+}
 
+function paintPreview(preview) {
+  const note = document.getElementById('console-preview-note');
+  const closesEl = document.getElementById('console-preview-closes');
+  const chart = document.getElementById('console-preview-chart');
+  if (!note || !closesEl) return;
+  if (!preview?.closes?.length) {
+    note.textContent = 'Chưa có dữ liệu xem trước.';
+    closesEl.textContent = '';
+    if (chart) chart.innerHTML = '';
+    return;
+  }
+  note.textContent = preview.note || '';
+  const last = preview.closes.slice(-8);
+  closesEl.textContent = `Đóng cửa gần đây: ${last.map((row) => Number(row.close).toFixed(2)).join(' · ')}`;
+  drawChart(
+    chart,
+    preview.closes.map((row) => ({ t: row.t, price: row.close })),
+  );
+}
+
+function paintWallets(wallets, run) {
+  const list = document.getElementById('wallet-list');
+  const agentWallet = document.getElementById('agent-wallet');
+  if (!list) return;
+  if (!state.selectedWalletId && wallets[0]) state.selectedWalletId = wallets[0].id;
+  list.innerHTML = wallets.length
+    ? wallets
+        .map((wallet) => {
+          const selected = wallet.id === state.selectedWalletId;
+          const holdings = Object.entries(wallet.holdings || {})
+            .map(([coin, qty]) => `${coin.toUpperCase()} ${qty}`)
+            .join(', ') || 'không giữ đồng';
+          return `
+            <li>
+              <button type="button" class="wallet-card" data-wallet="${wallet.id}" aria-selected="${selected}">
+                <strong>${escapeHtml(wallet.name)}</strong>
+                · tiền mặt ${formatUsdt(wallet.cash)}
+                · giữ ${escapeHtml(holdings)}
+                · tài sản ${formatUsdt(wallet.equity)}
+                · vốn đầu ${formatUsdt(wallet.startingCash)}
+                · lệnh tối đa ${wallet.maxNotional == null ? 'không giới hạn' : formatUsdt(wallet.maxNotional)}
+                · tỷ trọng tối đa ${wallet.maxEquityShare == null ? 'không giới hạn' : `${Math.round(wallet.maxEquityShare * 100)}%`}
+              </button>
+            </li>`;
+        })
+        .join('')
+    : '<li class="muted">Chưa có ví. Tạo ví giấy trước khi tạo agent.</li>';
+  list.querySelectorAll('[data-wallet]').forEach((button) => {
+    button.addEventListener('click', () => {
+      state.selectedWalletId = button.dataset.wallet;
+      paintWallets(wallets, run);
+    });
+  });
+  if (agentWallet) {
+    agentWallet.innerHTML = wallets
+      .map((wallet) => `<option value="${wallet.id}">${escapeHtml(wallet.name)}</option>`)
+      .join('');
+    if (state.selectedWalletId) agentWallet.value = state.selectedWalletId;
+  }
+  const flag = document.getElementById('wallet-limit-flag');
+  if (flag) {
+    flag.textContent = run?.limitBlocked
+      ? 'Có lệnh bị giới hạn ví chặn. Xem nhật ký.'
+      : 'Chưa thấy lệnh bị giới hạn chặn trong lần chạy này.';
+  }
+}
+
+function paintAgents(agents) {
+  const list = document.getElementById('agent-list');
+  if (!list) return;
+  if (!state.selectedAgentId && agents[0]) state.selectedAgentId = agents[0].id;
+  list.innerHTML = agents.length
+    ? agents
+        .map((agent) => {
+          const selected = agent.id === state.selectedAgentId;
+          return `
+            <li>
+              <button type="button" class="agent-card" data-agent="${agent.id}" aria-selected="${selected}">
+                <strong>${escapeHtml(agent.name)}</strong>
+                · ${escapeHtml(agent.strategyType)}
+                · ${escapeHtml(agent.coin.toUpperCase())}
+                · tháng ${escapeHtml(agent.month || 'mặc định')}
+                · ${escapeHtml(agent.decideEveryLabel || '')}
+              </button>
+            </li>`;
+        })
+        .join('')
+    : '<li class="muted">Chưa có agent. Tạo agent rồi chọn để chạy.</li>';
+  list.querySelectorAll('[data-agent]').forEach((button) => {
+    button.addEventListener('click', () => {
+      state.selectedAgentId = button.dataset.agent;
+      paintAgents(agents);
+    });
+  });
+}
+
+function paintRun(run) {
+  setText('run-status', statusLabel(run.status));
+  setText('run-time', run.time ? formatMs(run.time) : '—');
+  setText('run-index', run.total ? `${run.index || 0} / ${run.total}` : '—');
+  setText('run-price', run.price == null ? '—' : formatUsdt(run.price));
+  setText('run-decision', run.decision?.action ? actionLabel(run.decision.action) : '—');
+  const reason = run.decision?.unreachable
+    ? `Model không quyết định. ${run.decision.reason || ''}`
+    : run.decision?.modelReply || run.decision?.reason || '—';
+  setText('run-reason', reason);
+  setText(
+    'run-who',
+    run.decision?.decidedBy === 'user'
+      ? 'Người dùng'
+      : run.decision?.unreachable
+        ? 'Không có quyết định của model'
+        : run.decision
+          ? 'Agent'
+          : '—',
+  );
+  setText('run-pending', run.pending ? actionLabel(run.pending.action) : 'không');
+  setText('run-fill', run.lastFill ? formatUsdt(run.lastFill.price) : '—');
+  setText('run-fee', run.lastFill ? formatUsdt(run.lastFill.fee) : '—');
+  setText('run-cash', run.cash == null ? '—' : formatUsdt(run.cash));
+  setText('run-holdings', run.holdings == null ? '—' : String(run.holdings));
+  setText('run-equity', run.equity == null ? '—' : formatUsdt(run.equity));
+  setText('run-limit', run.limitBlocked ? 'Có, lệnh bị chặn' : 'Không');
+
+  const manualBox = document.getElementById('manual-box');
+  if (manualBox) manualBox.hidden = run.status !== 'paused';
+
+  const holdSummary = document.getElementById('run-hold-summary');
+  const inspect = document.getElementById('run-hold-inspect');
+  const detail = document.getElementById('run-hold-detail');
+  if (holdSummary) {
+    holdSummary.textContent = run.holdCount
+      ? `Đã giữ ${run.holdCount} lần (đã thu gọn trong nhật ký).`
+      : '';
+  }
+  if (inspect) inspect.hidden = !run.lastHold;
+  if (detail && run.lastHold) {
+    detail.textContent = `Lần giữ gần nhất · nến ${run.lastHold.index} · ${run.lastHold.decidedBy === 'user' ? 'người dùng' : 'agent'} · ${run.lastHold.reason || ''}`;
+  }
+
+  paintEventLog(run);
+  paintSummary(run);
+  if (run.status === 'error') showError(run.error || 'Lần chạy thất bại.');
+}
+
+function paintEventLog(run) {
+  const log = document.getElementById('event-log');
+  if (!log) return;
+  const events = (run.events || []).filter((event) => event.type !== 'hold' || event.manual || event.unreachable);
+  const rows = events
+    .slice()
+    .reverse()
+    .map((event) => {
+      const cls = `${event.manual ? 'manual' : ''} ${event.type === 'reject' ? 'reject' : ''}`.trim();
+      const who = event.decidedBy === 'user' ? ' · tay' : '';
+      return `<li class="event-row ${cls}">${escapeHtml(event.message || event.type)}${who}</li>`;
+    });
+  if (run.holdCount) {
+    rows.push(`<li class="event-row">Giữ nguyên ${run.holdCount} lần, đã thu gọn.</li>`);
+  }
+  log.innerHTML = rows.join('') || '<li class="muted">Chưa có sự kiện.</li>';
+}
+
+function paintSummary(run) {
   const summaryCard = document.getElementById('replay-summary-card');
   const summary = document.getElementById('replay-summary');
   const note = document.getElementById('replay-summary-note');
-  if (job.status === 'done' && job.result && summary && summaryCard) {
-    const result = job.result;
+  if (!summaryCard || !summary) return;
+  if ((run.status === 'done' || run.status === 'stopped') && run.result) {
+    const result = run.result;
     summaryCard.hidden = false;
     const rows = [
       ['Tháng', result.month],
-      ['Số nến', String(result.candleCount)],
+      ['Số nến đã chạy', `${result.candleCount} / ${result.expectedCandles || result.candleCount}`],
       ['Vốn đầu', `${formatUsdt(result.startEquity)} ảo`],
       ['Vốn cuối', `${formatUsdt(result.endEquity)} ảo`],
-      ['Lãi/lỗ sau phí', `${formatUsdt(result.pnl)} (${(result.pnlPct * 100).toFixed(2)}%)`],
+      ['Lãi/lỗ sau phí', `${formatUsdt(result.pnl)} (${((result.pnlPct || 0) * 100).toFixed(2)}%)`],
       ['Phí đã trả', formatUsdt(result.feesPaid)],
       ['Số lần khớp', String(result.fillCount)],
-      ['Sụt giảm tối đa', `${(result.maxDrawdown * 100).toFixed(2)}%`],
-      [
-        'Dải +5% đến +10%',
-        result.inTargetBand
-          ? 'Có — điểm số, không phải lệnh bắt buộc'
-          : 'Không — thua lỗ vẫn được phép',
-      ],
+      ['Dừng giữa chừng', result.stoppedEarly ? 'Có' : 'Không'],
+      ['Quyết định tay', result.hadManual ? 'Có — không phải bài kiểm tra thuần của agent' : 'Không'],
     ];
     summary.innerHTML = rows
-      .map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`)
+      .map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(String(value))}</dd></div>`)
       .join('');
-    note.textContent = result.report?.lines?.filter((line) => /phí|khuyến nghị|vị thế|BTC giấy/i.test(line)).slice(-3).join(' ') || '';
+    note.textContent = result.hadManual
+      ? 'Tháng này có quyết định tay. Đây không phải bài kiểm tra thuần của agent.'
+      : result.report?.lines?.slice(-2).join(' ') || '';
     const lessonEl = document.getElementById('replay-lesson');
     if (lessonEl) {
       if (result.lesson?.written && result.lesson.text) {
@@ -581,14 +944,14 @@ function paintReplayProgress(job) {
           'Chưa có bài học. Nếu API AI local không kết nối được, phần này được bỏ qua.';
       }
     }
-  } else if (job.status === 'error') {
-    showError(job.error || 'Xem lại thất bại.');
   }
 }
 
-async function onReplayDownload() {
+async function onConsoleDownload() {
   try {
-    await apiPost('/api/replay/download', { coin: 'btc' });
+    const coin = document.getElementById('console-coin')?.value || 'btc';
+    state.consoleCoin = coin;
+    await apiPost('/api/console/download', { coin });
     await refreshReplayStatus();
     startReplayPoll();
   } catch (error) {
@@ -596,20 +959,75 @@ async function onReplayDownload() {
   }
 }
 
-async function onReplayStart() {
-  const month = document.getElementById('replay-month')?.value;
+async function onCreateWallet(event) {
+  event.preventDefault();
+  try {
+    const wallet = await apiPost('/api/console/wallets', {
+      name: document.getElementById('wallet-name')?.value,
+      startingCash: document.getElementById('wallet-start')?.value,
+      maxNotional: document.getElementById('wallet-notional')?.value,
+      maxEquityShare: document.getElementById('wallet-share')?.value,
+    });
+    state.selectedWalletId = wallet.id;
+    await refreshReplayStatus();
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+async function onDepositWallet() {
+  try {
+    if (!state.selectedWalletId) throw new Error('Chọn ví trước khi nạp.');
+    await apiPost(`/api/console/wallets/${encodeURIComponent(state.selectedWalletId)}/deposit`, {
+      amount: document.getElementById('wallet-deposit')?.value,
+    });
+    await refreshReplayStatus();
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+async function onCreateAgent(event) {
+  event.preventDefault();
+  try {
+    const agent = await apiPost('/api/console/agents', {
+      name: document.getElementById('agent-name')?.value,
+      strategyType: document.getElementById('agent-strategy')?.value,
+      prompt: document.getElementById('agent-prompt')?.value,
+      coin: document.getElementById('agent-coin')?.value,
+      datasetCoin: document.getElementById('console-dataset')?.value || document.getElementById('agent-coin')?.value,
+      walletId: document.getElementById('agent-wallet')?.value,
+      month: document.getElementById('agent-month')?.value,
+      decideEvery: document.getElementById('agent-strategy')?.value === 'local-ai' ? 'hour' : 'candle',
+    });
+    state.selectedAgentId = agent.id;
+    await refreshReplayStatus();
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+async function onConsoleStart() {
   const summaryCard = document.getElementById('replay-summary-card');
   if (summaryCard) summaryCard.hidden = true;
   try {
-    const hourly = document.getElementById('replay-hourly')?.checked;
-    await apiPost('/api/replay/start', {
-      coin: 'btc',
-      month,
+    if (!state.selectedAgentId) throw new Error('Chọn agent trước khi bắt đầu.');
+    await apiPost('/api/console/run/start', {
+      agentId: state.selectedAgentId,
+      speed: document.getElementById('run-speed')?.value || 'watch',
       mode: 'paper',
-      strategy: hourly ? 'local-hourly' : 'ma-cross',
     });
     await refreshReplayStatus();
     startReplayPoll();
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+async function runControl(path) {
+  try {
+    await apiPost(path, {});
+    await refreshReplayStatus();
   } catch (error) {
     showError(error.message);
   }
@@ -623,7 +1041,7 @@ function startReplayPoll() {
       return;
     }
     refreshReplayStatus();
-  }, 400);
+  }, 200);
 }
 
 function stopReplayPoll() {
@@ -631,6 +1049,23 @@ function stopReplayPoll() {
     clearInterval(state.replayPoll);
     state.replayPoll = null;
   }
+}
+
+function statusLabel(status) {
+  return (
+    {
+      idle: 'chưa chạy',
+      running: 'đang chạy',
+      paused: 'tạm dừng',
+      stopped: 'đã dừng',
+      done: 'xong',
+      error: 'lỗi',
+    }[status] || status || 'chưa chạy'
+  );
+}
+
+function actionLabel(action) {
+  return { buy: 'mua', sell: 'bán', hold: 'giữ' }[action] || action;
 }
 
 function setText(id, value) {

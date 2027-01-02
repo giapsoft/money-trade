@@ -15,8 +15,11 @@ export async function downloadHistory({
   onProgress,
 } = {}) {
   const meta = findCoin(coin);
-  if (!meta || meta.id !== 'btc') {
-    throw new AppError('Bản demo này chỉ tải BTC.', { status: 400, code: 'UNSUPPORTED_COIN' });
+  if (!meta?.binanceSymbol) {
+    throw new AppError('Đồng này chưa có trong danh mục hoặc chưa có cặp USDT để tải nến 5 phút.', {
+      status: 400,
+      code: 'UNSUPPORTED_COIN',
+    });
   }
 
   const endTime = now;
@@ -56,6 +59,8 @@ export async function downloadHistory({
       cursor,
       startTime,
       endTime,
+      from: candles[0]?.t ?? null,
+      to: candles.at(-1)?.t ?? null,
     });
 
     if (rows.length < PAGE_LIMIT) break;
@@ -63,7 +68,7 @@ export async function downloadHistory({
   }
 
   if (!candles.length) {
-    throw new ProviderError('Binance không trả nến BTCUSDT 5 phút.');
+    throw new ProviderError(`Binance không trả nến ${meta.binanceSymbol} 5 phút.`);
   }
 
   const payload = {
