@@ -79,6 +79,25 @@ test('month replay never reads a candle later than the decision time', async () 
   }
 });
 
+test('buy-all quantity never exceeds cash after fee rounding', () => {
+  const wallet = { cash: 929.16257864, holdings: {}, feesPaid: 0 };
+  const executor = new PaperExecutor();
+  const buyPrice = 58857.69;
+  const qty = buyAllQuantity(wallet.cash, buyPrice);
+  assert.ok(qty > 0);
+  const before = wallet.cash;
+  executor.execute({
+    wallet,
+    side: 'buy',
+    quantity: qty,
+    price: buyPrice,
+    coinId: 'btc',
+  });
+  assert.ok(wallet.cash >= 0);
+  assert.ok(wallet.cash < before);
+  assert.ok(wallet.holdings.btc > 0);
+});
+
 test('buy then later sell pays fee on both sides', () => {
   const wallet = { cash: 1000, holdings: {}, feesPaid: 0 };
   const executor = new PaperExecutor();
