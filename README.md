@@ -91,6 +91,17 @@ node src/replay/run.js --download
 node src/replay/run.js --coin btc --month 2026-12
 ```
 
+Sau khi tháng giấy kết thúc, nếu API AI local trên **máy đang chạy app** kết nối được, app hỏi model viết một bài học ngắn và lưu vào `backend/data/memory/` (không commit). Lần xem lại sau chỉ đọc bài học của các tháng đã kết thúc trước tháng đang chạy. Nếu API không kết nối được, tháng vẫn xem lại xong và tổng kết ghi rằng bài học bị bỏ qua. Bài học **không phải khuyến nghị đầu tư**. App không tự tải model.
+
+Mặc định gọi Ollama tại `http://127.0.0.1:11434`, model `qwen2.5:7b`. Đổi bằng `LOCAL_AI_BASE_URL` (chỉ localhost; ví dụ LM Studio `http://127.0.0.1:1234`) và `LOCAL_AI_MODEL`.
+
+```bash
+node src/ai/status.js
+node src/replay/run.js --ai-status
+```
+
+Chế độ thử nghiệm `--strategy local-hourly` hỏi model một lần mỗi giờ mô phỏng rồi giữ nguyên các nến còn lại. Tắt mặc định. Một tháng 31 ngày khoảng 744 lần gọi, chậm hơn nhiều so với trường mẫu. Phản hồi không hợp lệ thì giữ nguyên; bản trả lời thô được lưu.
+
 Giao diện: mở `/#/replay`. Máy chủ demo có thể chạy cổng 3001:
 
 ```bash

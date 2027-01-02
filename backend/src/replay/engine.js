@@ -12,15 +12,17 @@ const BAND_HIGH = 0.1;
  * Simulated clock: after the agent decides, fill on the next candle open
  * (if any) and advance immediately. No real 5-minute wait. No lookahead.
  */
-export function runMonthReplay({
+export async function runMonthReplay({
   historyCandles = [],
   monthCandles,
   month,
   coin = 'btc',
   strategyId = 'ma-cross',
   strategy = null,
+  strategyOptions = {},
   executionMode = 'paper',
   startingCash = STARTING_CASH,
+  priorLessons = [],
   onProgress,
 } = {}) {
   if (!Array.isArray(monthCandles) || monthCandles.length === 0) {
@@ -28,8 +30,9 @@ export function runMonthReplay({
   }
 
   const executor = getExecutor(executionMode);
-  const agent = strategy || getStrategy(strategyId);
-  agent.warmup(historyCandles);
+  const agent = strategy || getStrategy(strategyId, { month, ...strategyOptions });
+  agent.warmup(historyCandles, { priorLessons });
+  const visibleLessons = Array.isArray(priorLessons) ? priorLessons : [];
 
   const wallet = {
     cash: startingCash,
@@ -81,12 +84,13 @@ export function runMonthReplay({
     }
 
     const decision = normalizeDecision(
-      agent.decide({
+      await agent.decide({
         now: candle.t,
         candle,
         candles: visible,
         wallet: mark,
         coin,
+        priorLessons: visibleLessons,
       }),
     );
 
@@ -146,6 +150,7 @@ export function runMonthReplay({
     executionMode: executor.mode,
     startingCash,
     virtual: true,
+    priorLessonMonths: visibleLessons.map((lesson) => lesson.month),
   };
 }
 

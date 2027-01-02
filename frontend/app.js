@@ -440,9 +440,14 @@ async function renderReplay() {
         <p class="muted">Trường mẫu: cắt trung bình động ngắn/dài. Không phải khuyến nghị đầu tư. Agent được giữ, mua hoặc bán; không bắt buộc giao dịch mỗi nến.</p>
         <p class="muted">Giao dịch thật đang tắt. Không nối ví hay sàn.</p>
         <p id="replay-history" class="muted">Đang kiểm tra file lịch sử…</p>
+        <p id="replay-ai-status" class="muted">Đang kiểm tra API AI local trên máy đang chạy ứng dụng…</p>
         <label class="field">
           <span>Tháng xem lại</span>
           <select id="replay-month" aria-label="Chọn tháng xem lại"></select>
+        </label>
+        <label class="check-row">
+          <input type="checkbox" id="replay-hourly" />
+          <span>Thử nghiệm: hỏi model local mỗi giờ mô phỏng (tắt mặc định). Tháng 31 ngày khoảng 744 lần gọi, chậm hơn nhiều so với trường mẫu. Không phải khuyến nghị đầu tư.</span>
         </label>
         <div class="replay-actions">
           <button type="button" class="ghost" id="replay-download">Tải hoặc xác nhận lịch sử</button>
@@ -464,6 +469,8 @@ async function renderReplay() {
         <h2>Tổng kết tháng</h2>
         <dl class="summary-list" id="replay-summary"></dl>
         <p class="muted" id="replay-summary-note"></p>
+        <h3>Bài học sau tháng</h3>
+        <p id="replay-lesson" class="lesson-text"></p>
       </section>
     `;
     document.getElementById('replay-download')?.addEventListener('click', onReplayDownload);
@@ -488,7 +495,19 @@ function paintReplayStatus(payload) {
   const historyEl = document.getElementById('replay-history');
   const monthEl = document.getElementById('replay-month');
   const downloadEl = document.getElementById('replay-download-status');
+  const aiEl = document.getElementById('replay-ai-status');
   if (!historyEl || !monthEl) return;
+
+  if (aiEl) {
+    const ai = payload.localAi || {};
+    if (ai.reachable) {
+      const version = ai.version ? `phiên bản ${ai.version}` : 'API không trả phiên bản';
+      const models = ai.models?.length ? ai.models.join(', ') : 'chưa thấy model nào';
+      aiEl.textContent = `AI local: kết nối được. ${version}. Model cấu hình: ${ai.model || '—'}. Model đã cài: ${models}.`;
+    } else {
+      aiEl.textContent = ai.text || 'AI local: không kết nối được trên máy đang chạy ứng dụng.';
+    }
+  }
 
   if (payload.history?.exists) {
     historyEl.textContent =
@@ -551,7 +570,17 @@ function paintReplayProgress(job) {
     summary.innerHTML = rows
       .map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`)
       .join('');
-    note.textContent = result.report?.lines?.slice(-3).join(' ') || '';
+    note.textContent = result.report?.lines?.filter((line) => /phí|khuyến nghị|vị thế|BTC giấy/i.test(line)).slice(-3).join(' ') || '';
+    const lessonEl = document.getElementById('replay-lesson');
+    if (lessonEl) {
+      if (result.lesson?.written && result.lesson.text) {
+        lessonEl.textContent = `${result.lesson.text} (Ghi chú học tập, không phải khuyến nghị đầu tư.)`;
+      } else {
+        lessonEl.textContent =
+          result.lesson?.reason ||
+          'Chưa có bài học. Nếu API AI local không kết nối được, phần này được bỏ qua.';
+      }
+    }
   } else if (job.status === 'error') {
     showError(job.error || 'Xem lại thất bại.');
   }
@@ -572,7 +601,13 @@ async function onReplayStart() {
   const summaryCard = document.getElementById('replay-summary-card');
   if (summaryCard) summaryCard.hidden = true;
   try {
-    await apiPost('/api/replay/start', { coin: 'btc', month, mode: 'paper' });
+    const hourly = document.getElementById('replay-hourly')?.checked;
+    await apiPost('/api/replay/start', {
+      coin: 'btc',
+      month,
+      mode: 'paper',
+      strategy: hourly ? 'local-hourly' : 'ma-cross',
+    });
     await refreshReplayStatus();
     startReplayPoll();
   } catch (error) {

@@ -1,5 +1,8 @@
 #!/usr/bin/env node
 import { getExecutor } from '../execution/registry.js';
+import { checkLocalAi, formatLocalAiStatusText } from '../ai/client.js';
+import { writeMonthLesson } from '../ai/lesson.js';
+import { listVisibleLessons } from '../ai/memory.js';
 import { downloadHistory } from './download.js';
 import { runMonthReplay } from './engine.js';
 import { formatReplayReport } from './report.js';
@@ -13,13 +16,23 @@ if (args.help) {
 
   node src/replay/run.js --coin btc --month 2026-12
   node src/replay/run.js --download
+  node src/replay/run.js --ai-status
+  node src/replay/run.js --coin btc --month 2026-12 --strategy local-hourly
+      # tắt mặc định; hỏi model local mỗi giờ mô phỏng, chậm
   node src/replay/run.js --coin btc --month 2026-12 --mode live   # bị từ chối
 
-Không nối ví thật, không gửi lệnh lên sàn.`);
+Không nối ví thật, không gửi lệnh lên sàn.
+Bài học sau tháng không phải khuyến nghị đầu tư.`);
   process.exit(0);
 }
 
 try {
+  if (args.aiStatus) {
+    const status = await checkLocalAi();
+    console.log(formatLocalAiStatusText(status));
+    process.exit(0);
+  }
+
   getExecutor(args.mode);
 
   if (args.downloadOnly) {
@@ -46,17 +59,32 @@ try {
   );
   console.log(`Lịch sử năm cũ mà agent được xem: ${selected.history.length} nến.`);
 
+  const aiStatus = await checkLocalAi();
+  console.log(formatLocalAiStatusText(aiStatus));
+  if (args.strategy === 'local-hourly') {
+    console.log(
+      'Chế độ local-hourly đang bật: hỏi model một lần mỗi giờ mô phỏng. Tháng 31 ngày khoảng 744 lần gọi, chậm hơn nhiều so với trường mẫu.',
+    );
+  }
+
+  const priorLessons = listVisibleLessons(args.strategy, selected.month);
   const started = Date.now();
-  const result = runMonthReplay({
+  const result = await runMonthReplay({
     historyCandles: selected.history,
     monthCandles: selected.monthCandles,
     month: selected.month,
     coin: args.coin,
     strategyId: args.strategy,
     executionMode: args.mode,
+    priorLessons,
   });
   const elapsed = Date.now() - started;
-  const report = formatReplayReport(result);
+  const lesson = await writeMonthLesson({
+    agentId: result.strategy.id,
+    result,
+    status: aiStatus,
+  });
+  const report = formatReplayReport(result, lesson);
   console.log('');
   console.log(report.title);
   console.log(report.text);
@@ -79,11 +107,13 @@ function parseArgs(argv) {
     strategy: 'ma-cross',
     download: false,
     downloadOnly: false,
+    aiStatus: false,
     help: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i];
     if (token === '--help' || token === '-h') out.help = true;
+    else if (token === '--ai-status') out.aiStatus = true;
     else if (token === '--download') out.downloadOnly = argv.length === 1 || !argv.includes('--month');
     else if (token === '--coin') out.coin = argv[++i];
     else if (token === '--month') out.month = argv[++i];

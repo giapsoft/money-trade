@@ -48,7 +48,7 @@ class ProbeSchool extends Strategy {
   }
 }
 
-test('month replay never reads a candle later than the decision time', () => {
+test('month replay never reads a candle later than the decision time', async () => {
   const history = [candle(1_000, 10, 10), candle(2_000, 10, 11)];
   const monthCandles = [
     candle(3_000, 11, 12),
@@ -57,7 +57,7 @@ test('month replay never reads a candle later than the decision time', () => {
     candle(6_000, 12, 11),
   ];
   const school = new ProbeSchool(['hold', 'hold', 'hold', 'hold']);
-  const result = runMonthReplay({
+  const result = await runMonthReplay({
     historyCandles: history,
     monthCandles,
     month: '2026-12',
@@ -116,7 +116,7 @@ test('buy then later sell pays fee on both sides', () => {
   assert.equal(wallet.holdings.btc, undefined);
 });
 
-test('fill price is the next candle open, not the decision candle close', () => {
+test('fill price is the next candle open, not the decision candle close', async () => {
   const monthCandles = [
     candle(1_000, 90, 100),
     candle(2_000, 110, 111),
@@ -124,7 +124,7 @@ test('fill price is the next candle open, not the decision candle close', () => 
     candle(4_000, 130, 131),
   ];
   const school = new ProbeSchool(['buy', 'hold', 'sell', 'hold']);
-  const result = runMonthReplay({
+  const result = await runMonthReplay({
     historyCandles: [],
     monthCandles,
     month: '2026-01',
@@ -157,7 +157,7 @@ test('fill price is the next candle open, not the decision candle close', () => 
   assert.equal(result.cash, expectedEndCash);
 });
 
-test('live execution mode stays disabled', () => {
+test('live execution mode stays disabled', async () => {
   assert.throws(() => getExecutor('live'), (error) => {
     assert.equal(error instanceof AppError, true);
     assert.equal(error.code, 'LIVE_DISABLED');
@@ -168,7 +168,7 @@ test('live execution mode stays disabled', () => {
     assert.equal(error.code, 'LIVE_DISABLED');
     return true;
   });
-  assert.throws(
+  await assert.rejects(
     () =>
       runMonthReplay({
         monthCandles: [candle(1, 1, 1)],

@@ -14,10 +14,12 @@ export class Strategy {
   }
 
   /** Optional: consume older-year history before the replay month starts. */
-  warmup(_candles) {}
+  warmup(_candles, _memory) {}
 
   /**
-   * @returns {{ action: 'buy' | 'sell' | 'hold', reason?: string }}
+   * May return a Promise. Replay awaits the decision.
+   * ctx.priorLessons contains only lessons from months that already finished.
+   * @returns {{ action: 'buy' | 'sell' | 'hold', reason?: string } | Promise<{ action: string, reason?: string }>}
    */
   decide(_ctx) {
     return { action: 'hold' };

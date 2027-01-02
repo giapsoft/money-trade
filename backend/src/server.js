@@ -75,9 +75,9 @@ app.get('/api/history', async (req, res, next) => {
   }
 });
 
-app.get('/api/replay/status', (req, res, next) => {
+app.get('/api/replay/status', async (req, res, next) => {
   try {
-    res.json(getReplayStatus(req.query.coin || 'btc'));
+    res.json(await getReplayStatus(req.query.coin || 'btc'));
   } catch (error) {
     next(error);
   }
