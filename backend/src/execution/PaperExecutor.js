@@ -148,11 +148,28 @@ export function roundCash(value, currency) {
   return Math.round(amount * 1e8) / 1e8;
 }
 
-/** All-in buy size so notional + fee fits in virtual cash. */
+/** Replay buy cost using the same rounding rules as executeReplay. */
+export function replayBuyCost(quantity, price, feeRate = DEMO_FEE_RATE) {
+  const qty = roundQty(quantity);
+  const fillPrice = Number(price);
+  if (!Number.isFinite(fillPrice) || fillPrice <= 0 || !Number.isFinite(qty) || qty <= 0) return 0;
+  const notional = roundCash(qty * fillPrice);
+  const fee = roundCash(notional * feeRate);
+  return roundCash(notional + fee);
+}
+
+/**
+ * All-in buy size so rounded notional + fee never exceeds virtual cash.
+ * Steps quantity down when per-field rounding would overshoot available cash.
+ */
 export function buyAllQuantity(cash, price, feeRate = DEMO_FEE_RATE) {
   const fillPrice = Number(price);
   const available = Number(cash);
   if (!Number.isFinite(fillPrice) || fillPrice <= 0 || available <= 0) return 0;
-  const notional = available / (1 + feeRate);
-  return roundQty(notional / fillPrice);
+  let qty = roundQty(available / (1 + feeRate) / fillPrice);
+  const step = 1e-8;
+  while (qty > 0 && replayBuyCost(qty, fillPrice, feeRate) > available + 1e-12) {
+    qty = roundQty(qty - step);
+  }
+  return qty > 0 && replayBuyCost(qty, fillPrice, feeRate) <= available + 1e-12 ? qty : 0;
 }
