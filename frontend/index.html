@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0f1419" />
-    <title>Theo dõi giá crypto</title>
+    <title>Theo dõi giá và ví giấy</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
@@ -14,13 +14,9 @@
           <span class="brand-mark" aria-hidden="true">₫</span>
           <span>
             <strong>Theo dõi giá</strong>
-            <small>Crypto cá nhân</small>
+            <small>Giá và ví giấy</small>
           </span>
         </a>
-        <nav class="nav-links" aria-label="Màn hình">
-          <a href="#/" id="nav-home">Giá</a>
-          <a href="#/replay" id="nav-replay">Bảng giấy</a>
-        </nav>
         <div class="topbar-actions">
           <label class="field compact">
             <span>Nguồn</span>
@@ -33,6 +29,12 @@
         </div>
       </header>
 
+      <nav class="tabs" aria-label="Màn hình chính">
+        <a href="#/" data-tab="prices">Giá</a>
+        <a href="#/wallets" data-tab="wallets">Ví giấy</a>
+        <a href="#/replay" data-tab="replay">Bảng giấy</a>
+      </nav>
+
       <p id="banner" class="banner" hidden></p>
 
       <main id="view" class="view"></main>
@@ -42,7 +44,7 @@
         <p id="attribution" hidden>
           <a href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer">Dữ liệu giá do CoinGecko cung cấp</a>
         </p>
-        <p class="disclaimer">Chỉ để xem giá và xem lại giao dịch giấy bằng tiền ảo. Không phải khuyến nghị giao dịch. Giao dịch thật đang tắt.</p>
+        <p class="disclaimer">Giá để theo dõi. Ví giấy và bảng xem lại dùng tiền ảo, không phải ví thật. Không phải khuyến nghị giao dịch. Giao dịch thật đang tắt.</p>
       </footer>
     </div>
     <script type="module" src="/app.js"></script>

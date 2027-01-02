@@ -3,4 +3,5 @@ node_modules/
 .DS_Store
 *.log
 .cache/
-backend/data/
+backend/data/*
+!backend/data/.gitkeep

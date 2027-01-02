@@ -8,6 +8,7 @@ import {
   getProvider,
   listProviders,
 } from './providers/registry.js';
+import { walletService } from './walletService.js';
 import {
   getReplayStatus,
   requestLiveExecution,
@@ -85,6 +86,60 @@ app.get('/api/history', async (req, res, next) => {
     const provider = getProvider(req.query.provider);
     const payload = await provider.getHistory(req.query.id, req.query.vs || 'usd', req.query.range || '1d');
     res.json(payload);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/wallets', async (req, res, next) => {
+  try {
+    const wallet = await walletService.createWallet(req.body || {});
+    res.status(201).json({ wallet });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/api/wallets', async (_req, res, next) => {
+  try {
+    const wallets = await walletService.listWallets();
+    res.json({ wallets });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/api/wallets/:id', async (req, res, next) => {
+  try {
+    const wallet = await walletService.getWallet(req.params.id, req.query.provider);
+    res.json({ wallet });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/wallets/:id/deposits', async (req, res, next) => {
+  try {
+    const result = await walletService.deposit(req.params.id, req.body?.amount);
+    res.status(201).json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/wallets/:id/orders', async (req, res, next) => {
+  try {
+    const result = await walletService.placeOrder(req.params.id, req.body || {});
+    res.status(201).json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/api/wallets/:id/transactions', async (req, res, next) => {
+  try {
+    const transactions = await walletService.listTransactions(req.params.id);
+    res.json({ transactions });
   } catch (error) {
     next(error);
   }
@@ -258,16 +313,16 @@ app.get('*', (_req, res) => {
 });
 
 app.use((error, _req, res, _next) => {
-  const status = error instanceof AppError ? error.status : 500;
-  const code = error instanceof AppError ? error.code : 'INTERNAL';
+  const status = error instanceof AppError ? error.status : error.status || 500;
+  const code = error instanceof AppError ? error.code : error.code || 'INTERNAL';
   const message =
-    error instanceof AppError
+    error instanceof AppError || error.status
       ? error.message
       : 'Máy chủ gặp lỗi. Thử lại sau.';
-  if (!(error instanceof AppError)) {
+  if (!(error instanceof AppError) && !error.status) {
     console.error(error);
   }
-  res.status(status).json({ error: { code, message } });
+  res.status(status >= 400 && status < 600 ? status : 500).json({ error: { code, message } });
 });
 
 app.listen(port, '0.0.0.0', () => {

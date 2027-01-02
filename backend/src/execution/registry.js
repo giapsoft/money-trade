@@ -9,11 +9,13 @@ const executors = {
   paper: () => new PaperExecutor(),
 };
 
+const instances = new Map();
+
 export function getExecutor(mode = 'paper') {
   const key = String(mode || 'paper').trim().toLowerCase();
   if (key === 'live' || key === 'real') {
     throw new AppError(
-      'Giao dịch thật chưa được bật. Bản demo này chỉ khớp lệnh giấy (tiền ảo).',
+      'Giao dịch thật chưa được bật. Bản này chỉ khớp lệnh giấy (tiền ảo).',
       { status: 400, code: 'LIVE_DISABLED' },
     );
   }
@@ -23,7 +25,10 @@ export function getExecutor(mode = 'paper') {
       code: 'UNKNOWN_EXECUTION_MODE',
     });
   }
-  return executors[key]();
+  if (!instances.has(key)) {
+    instances.set(key, executors[key]());
+  }
+  return instances.get(key);
 }
 
 export function listExecutionModes() {

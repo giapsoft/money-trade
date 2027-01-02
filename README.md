@@ -1,6 +1,6 @@
 # money-trade
 
-Website cá nhân để **xem giá crypto** trên điện thoại hoặc máy tính: danh sách theo dõi, biến động 24 giờ, biểu đồ 1 / 7 / 30 ngày. Có thêm bản **xem lại một tháng** giao dịch giấy bằng tiền ảo. Không đặt lệnh thật, không nối ví hay sàn để giao dịch, không đưa khuyến nghị mua bán.
+Website cá nhân để **xem giá crypto**, **thử ví giấy**, và **xem lại một tháng** giao dịch giấy trên điện thoại hoặc máy tính. Ví giấy dùng tiền ảo trên máy chủ. Không đặt lệnh thật, không nối ví hay sàn để giao dịch, không đưa khuyến nghị mua bán.
 
 Giao diện bằng tiếng Việt. Một URL: backend phục vụ luôn frontend.
 
@@ -68,6 +68,23 @@ Frontend nằm trong `frontend/` (HTML/CSS/JS thuần). Backend Express phục v
 - `GET /api/history?provider=&id=&vs=&range=` — chuỗi cho biểu đồ (`1d`, `7d`, `30d`)
 
 Danh sách theo dõi lưu trên trình duyệt (`localStorage`). Mặc định BTC và ETH; tìm thêm được SOL, BNB, XRP và một số đồng khác.
+
+## Ví giấy (API)
+
+Số dư lưu trên máy chủ tại `backend/data/wallets.json` (không commit). Giao diện và tự động hóa sau này gọi cùng API.
+
+Quy tắc lệnh: gửi **số lượng coin** (`quantity`). Mua trừ `quantity × giá hiện tại`. Bán cần đủ coin. Khớp ngay theo giá từ `PriceProvider` đã chọn; nếu không lấy được giá thì từ chối, không bịa giá.
+
+- `POST /api/wallets` body `{ "name": "Ví 1", "currency": "vnd" }` — tạo ví giấy (`usd` hoặc `vnd`). `mode` luôn `paper`. `live` bị từ chối.
+- `GET /api/wallets` — danh sách ví, tiền mặt, mode
+- `GET /api/wallets/:id?provider=` — tiền mặt, holdings, giá trị hiện tại nếu có giá, tổng tài sản
+- `POST /api/wallets/:id/deposits` body `{ "amount": 10000000 }` — nạp tiền ảo; số không dương bị từ chối
+- `POST /api/wallets/:id/orders` body `{ "side": "buy"|"sell", "coinId": "btc", "quantity": 0.01, "provider": "coingecko" }`
+- `GET /api/wallets/:id/transactions` — nạp / mua / bán, mới nhất trước
+
+Ví VND không dùng giá Binance (sàn này không có VND). Chọn CoinGecko hoặc API trả lỗi rõ.
+
+Khớp lệnh đi qua `OrderExecutor`. Hiện chỉ gắn `PaperExecutor`. Một executor `live` sau này phải là class riêng và **không** được nối vào bản này. Không có khóa API giao dịch, không endpoint đặt lệnh sàn.
 
 ## Thêm nguồn giá mới
 
