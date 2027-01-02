@@ -39,6 +39,7 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendDir = path.resolve(__dirname, '../../frontend');
 const port = Number(process.env.PORT) || 3000;
+const host = process.env.HOST || '0.0.0.0';
 
 const app = express();
 app.disable('x-powered-by');
@@ -378,7 +379,8 @@ app.use((error, _req, res, _next) => {
   res.status(status >= 400 && status < 600 ? status : 500).json({ error: { code, message } });
 });
 
-app.listen(port, '0.0.0.0', () => {
-  console.log(`Price watch listening on http://127.0.0.1:${port}`);
+app.listen(port, host, () => {
+  const displayHost = host === '0.0.0.0' ? '127.0.0.1' : host;
+  console.log(`Price watch listening on http://${displayHost}:${port}`);
   console.log(`Default provider: ${defaultProviderId()}`);
 });
