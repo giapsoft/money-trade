@@ -14,6 +14,8 @@ const state = {
   history: null,
   error: null,
   loading: false,
+  replayStatus: null,
+  replayPoll: null,
 };
 
 const viewEl = document.getElementById('view');
@@ -101,18 +103,29 @@ async function renderRoute() {
   providerSelect.value = state.provider;
   updateFooter();
   const route = parseRoute();
+  syncNav(route.name);
   if (route.name === 'coin') {
+    stopReplayPoll();
     await renderDetail(route.id);
+  } else if (route.name === 'replay') {
+    await renderReplay();
   } else {
+    stopReplayPoll();
     await renderHome();
   }
 }
 
 function parseRoute() {
   const hash = location.hash.replace(/^#/, '') || '/';
+  if (hash === '/replay') return { name: 'replay' };
   const coinMatch = hash.match(/^\/coin\/([a-z0-9-]+)$/i);
   if (coinMatch) return { name: 'coin', id: coinMatch[1].toLowerCase() };
   return { name: 'home' };
+}
+
+function syncNav(name) {
+  document.getElementById('nav-home')?.setAttribute('aria-current', name === 'home' || name === 'coin' ? 'page' : 'false');
+  document.getElementById('nav-replay')?.setAttribute('aria-current', name === 'replay' ? 'page' : 'false');
 }
 
 async function renderHome() {
@@ -183,6 +196,7 @@ function paintHome() {
         <button type="button" class="ghost" id="refresh-home">Làm mới</button>
       </div>
       <p class="muted">Cập nhật: ${formatTime(state.quotes?.updatedAt)}${state.quotes?.cached ? ' · bộ nhớ đệm' : ''}</p>
+      <p><a href="#/replay">Xem lại một tháng giao dịch giấy (tiền ảo)</a></p>
       ${
         rows
           ? `<ul class="coin-list">${rows}</ul>`
@@ -416,8 +430,205 @@ function savePrefs() {
   );
 }
 
+async function renderReplay() {
+  if (!document.getElementById('replay-root')) {
+    viewEl.innerHTML = `
+      <section class="card" id="replay-root">
+        <h1>Xem lại một tháng</h1>
+        <p class="muted">Tiền ảo. Một đồng: BTC. Nến 5 phút đọc từ file trên máy, không gọi sàn mỗi nến.</p>
+        <p class="muted">Phí 0,10% giá trị lệnh là giả định demo, không phải báo giá từ một sàn được cấp phép tại Việt Nam.</p>
+        <p class="muted">Trường mẫu: cắt trung bình động ngắn/dài. Không phải khuyến nghị đầu tư. Agent được giữ, mua hoặc bán; không bắt buộc giao dịch mỗi nến.</p>
+        <p class="muted">Giao dịch thật đang tắt. Không nối ví hay sàn.</p>
+        <p id="replay-history" class="muted">Đang kiểm tra file lịch sử…</p>
+        <label class="field">
+          <span>Tháng xem lại</span>
+          <select id="replay-month" aria-label="Chọn tháng xem lại"></select>
+        </label>
+        <div class="replay-actions">
+          <button type="button" class="ghost" id="replay-download">Tải hoặc xác nhận lịch sử</button>
+          <button type="button" class="primary" id="replay-start">Bắt đầu xem lại</button>
+        </div>
+        <p id="replay-download-status" class="muted"></p>
+      </section>
+      <section class="card" id="replay-progress-card">
+        <h2>Tiến độ</h2>
+        <dl class="progress-grid">
+          <div><dt>Nến</dt><dd id="replay-index">—</dd></div>
+          <div><dt>Giờ mô phỏng</dt><dd id="replay-time">—</dd></div>
+          <div><dt>Tiền mặt ảo</dt><dd id="replay-cash">—</dd></div>
+          <div><dt>BTC giấy</dt><dd id="replay-holdings">—</dd></div>
+          <div><dt>Tài sản ảo</dt><dd id="replay-equity">—</dd></div>
+        </dl>
+      </section>
+      <section class="card" id="replay-summary-card" hidden>
+        <h2>Tổng kết tháng</h2>
+        <dl class="summary-list" id="replay-summary"></dl>
+        <p class="muted" id="replay-summary-note"></p>
+      </section>
+    `;
+    document.getElementById('replay-download')?.addEventListener('click', onReplayDownload);
+    document.getElementById('replay-start')?.addEventListener('click', onReplayStart);
+  }
+  await refreshReplayStatus();
+  startReplayPoll();
+}
+
+async function refreshReplayStatus() {
+  try {
+    const payload = await api('/api/replay/status?coin=btc');
+    state.replayStatus = payload;
+    paintReplayStatus(payload);
+    bannerEl.hidden = true;
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+function paintReplayStatus(payload) {
+  const historyEl = document.getElementById('replay-history');
+  const monthEl = document.getElementById('replay-month');
+  const downloadEl = document.getElementById('replay-download-status');
+  if (!historyEl || !monthEl) return;
+
+  if (payload.history?.exists) {
+    historyEl.textContent =
+      `Đã có file lịch sử: ${payload.history.candleCount} nến BTCUSDT 5 phút` +
+      ` (${formatMs(payload.history.from)} → ${formatMs(payload.history.to)}).`;
+  } else {
+    historyEl.textContent = 'Chưa có file lịch sử trên máy. Bấm tải trước khi xem lại.';
+  }
+
+  const months = payload.months || [];
+  const current = monthEl.value || payload.defaultMonth || '';
+  monthEl.innerHTML = months
+    .map((item) => `<option value="${item.month}">${item.month} · ${item.candleCount} nến</option>`)
+    .join('');
+  if (months.some((item) => item.month === current)) monthEl.value = current;
+  else if (payload.defaultMonth) monthEl.value = payload.defaultMonth;
+
+  if (payload.download?.status === 'running') {
+    downloadEl.textContent = `Đang tải… ${payload.download.candleCount || 0} nến, ${payload.download.pages || 0} trang.`;
+  } else if (payload.download?.status === 'done') {
+    downloadEl.textContent = `Tải xong ${payload.download.candleCount} nến.`;
+  } else if (payload.download?.status === 'error') {
+    downloadEl.textContent = payload.download.error;
+  }
+
+  paintReplayProgress(payload.replay);
+}
+
+function paintReplayProgress(job) {
+  if (!job) return;
+  const progress = job.progress || {};
+  setText('replay-index', progress.total ? `${progress.index || 0} / ${progress.total}` : '—');
+  setText('replay-time', progress.time ? formatMs(progress.time) : '—');
+  setText('replay-cash', progress.cash == null ? '—' : formatUsdt(progress.cash));
+  setText('replay-holdings', progress.holdings == null ? '—' : String(progress.holdings));
+  setText('replay-equity', progress.equity == null ? '—' : formatUsdt(progress.equity));
+
+  const summaryCard = document.getElementById('replay-summary-card');
+  const summary = document.getElementById('replay-summary');
+  const note = document.getElementById('replay-summary-note');
+  if (job.status === 'done' && job.result && summary && summaryCard) {
+    const result = job.result;
+    summaryCard.hidden = false;
+    const rows = [
+      ['Tháng', result.month],
+      ['Số nến', String(result.candleCount)],
+      ['Vốn đầu', `${formatUsdt(result.startEquity)} ảo`],
+      ['Vốn cuối', `${formatUsdt(result.endEquity)} ảo`],
+      ['Lãi/lỗ sau phí', `${formatUsdt(result.pnl)} (${(result.pnlPct * 100).toFixed(2)}%)`],
+      ['Phí đã trả', formatUsdt(result.feesPaid)],
+      ['Số lần khớp', String(result.fillCount)],
+      ['Sụt giảm tối đa', `${(result.maxDrawdown * 100).toFixed(2)}%`],
+      [
+        'Dải +5% đến +10%',
+        result.inTargetBand
+          ? 'Có — điểm số, không phải lệnh bắt buộc'
+          : 'Không — thua lỗ vẫn được phép',
+      ],
+    ];
+    summary.innerHTML = rows
+      .map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`)
+      .join('');
+    note.textContent = result.report?.lines?.slice(-3).join(' ') || '';
+  } else if (job.status === 'error') {
+    showError(job.error || 'Xem lại thất bại.');
+  }
+}
+
+async function onReplayDownload() {
+  try {
+    await apiPost('/api/replay/download', { coin: 'btc' });
+    await refreshReplayStatus();
+    startReplayPoll();
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+async function onReplayStart() {
+  const month = document.getElementById('replay-month')?.value;
+  const summaryCard = document.getElementById('replay-summary-card');
+  if (summaryCard) summaryCard.hidden = true;
+  try {
+    await apiPost('/api/replay/start', { coin: 'btc', month, mode: 'paper' });
+    await refreshReplayStatus();
+    startReplayPoll();
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+function startReplayPoll() {
+  if (state.replayPoll) return;
+  state.replayPoll = setInterval(() => {
+    if (parseRoute().name !== 'replay') {
+      stopReplayPoll();
+      return;
+    }
+    refreshReplayStatus();
+  }, 400);
+}
+
+function stopReplayPoll() {
+  if (state.replayPoll) {
+    clearInterval(state.replayPoll);
+    state.replayPoll = null;
+  }
+}
+
+function setText(id, value) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = value;
+}
+
+function formatUsdt(value) {
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return '—';
+  return `${amount.toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDT`;
+}
+
+function formatMs(ms) {
+  if (!ms) return '—';
+  return formatTime(new Date(ms).toISOString());
+}
+
 async function api(path) {
   const response = await fetch(path);
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(body?.error?.message || `Lỗi ${response.status}`);
+  }
+  return body;
+}
+
+async function apiPost(path, payload) {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload || {}),
+  });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new Error(body?.error?.message || `Lỗi ${response.status}`);

@@ -8,6 +8,12 @@ import {
   getProvider,
   listProviders,
 } from './providers/registry.js';
+import {
+  getReplayStatus,
+  requestLiveExecution,
+  startDownload,
+  startReplay,
+} from './replay/service.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendDir = path.resolve(__dirname, '../../frontend');
@@ -15,6 +21,7 @@ const port = Number(process.env.PORT) || 3000;
 
 const app = express();
 app.disable('x-powered-by');
+app.use(express.json({ limit: '32kb' }));
 
 try {
   defaultProviderId();
@@ -63,6 +70,46 @@ app.get('/api/history', async (req, res, next) => {
     const provider = getProvider(req.query.provider);
     const payload = await provider.getHistory(req.query.id, req.query.vs || 'usd', req.query.range || '1d');
     res.json(payload);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/api/replay/status', (req, res, next) => {
+  try {
+    res.json(getReplayStatus(req.query.coin || 'btc'));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/replay/download', (req, res, next) => {
+  try {
+    res.json(startDownload(req.body?.coin || req.query.coin || 'btc'));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/replay/start', (req, res, next) => {
+  try {
+    const mode = req.body?.mode || req.body?.executionMode || 'paper';
+    res.json(
+      startReplay({
+        coin: req.body?.coin || 'btc',
+        month: req.body?.month,
+        strategyId: req.body?.strategy || 'ma-cross',
+        executionMode: mode,
+      }),
+    );
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/replay/live', (_req, _res, next) => {
+  try {
+    requestLiveExecution();
   } catch (error) {
     next(error);
   }

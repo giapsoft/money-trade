@@ -83,6 +83,66 @@ a {
   font-weight: 500;
 }
 
+.nav-links {
+  display: flex;
+  gap: 8px;
+}
+
+.nav-links a {
+  min-height: var(--tap);
+  display: inline-flex;
+  align-items: center;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  text-decoration: none;
+  color: var(--text);
+  background: var(--bg-elev);
+}
+
+.nav-links a[aria-current="page"] {
+  border-color: var(--accent-dim);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.progress-grid,
+.summary-list {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+}
+
+.progress-grid div,
+.summary-list div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--bg-row);
+  border-radius: 12px;
+}
+
+.progress-grid dt,
+.summary-list dt {
+  color: var(--muted);
+}
+
+.progress-grid dd,
+.summary-list dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  text-align: right;
+}
+
+.replay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
 .topbar-actions {
   display: flex;
   flex-wrap: wrap;

@@ -1,6 +1,6 @@
 # money-trade
 
-Website cá nhân để **xem giá crypto** trên điện thoại hoặc máy tính: danh sách theo dõi, biến động 24 giờ, biểu đồ 1 / 7 / 30 ngày. Không đặt lệnh, không ví, không kết nối sàn để giao dịch, không đưa khuyến nghị mua bán.
+Website cá nhân để **xem giá crypto** trên điện thoại hoặc máy tính: danh sách theo dõi, biến động 24 giờ, biểu đồ 1 / 7 / 30 ngày. Có thêm bản **xem lại một tháng** giao dịch giấy bằng tiền ảo. Không đặt lệnh thật, không nối ví hay sàn để giao dịch, không đưa khuyến nghị mua bán.
 
 Giao diện bằng tiếng Việt. Một URL: backend phục vụ luôn frontend.
 
@@ -77,6 +77,25 @@ Danh sách theo dõi lưu trên trình duyệt (`localStorage`). Mặc định B
 4. Không sửa route hay UI ngoài việc nguồn mới xuất hiện từ `GET /api/providers`.
 
 Provider lạ trả lỗi rõ (`UNKNOWN_PROVIDER`), không làm sập trang.
+
+## Xem lại một tháng (tiền ảo)
+
+Bản demo nhỏ: một agent theo luật, BTC, nến 5 phút. Lịch sử khoảng 2 năm được tải **một lần** từ `https://data-api.binance.vision` vào `backend/data/` (không commit). Năm cũ là lịch sử agent được xem. Một tháng đủ trong năm mới hơn được phát lại. Ở nến T, agent chỉ thấy nến có thời gian `<= T`. Quyết định theo giá đóng cửa; khớp ở giá mở cửa nến kế tiếp. Hết tháng mà còn vị thế thì đánh giá theo giá đóng cửa nến cuối.
+
+Vốn đầu 10.000 USDT ảo. Phí 0,10% là giả định demo, không phải báo giá từ một sàn được cấp phép tại Việt Nam. Trường mẫu cắt trung bình động **không phải khuyến nghị đầu tư**. Chỉ gắn executor giấy; chế độ thật bị từ chối.
+
+Tải lịch sử rồi chạy CLI từ `backend/`:
+
+```bash
+node src/replay/run.js --download
+node src/replay/run.js --coin btc --month 2026-12
+```
+
+Giao diện: mở `/#/replay`. Máy chủ demo có thể chạy cổng 3001:
+
+```bash
+PORT=3001 npm start --prefix backend
+```
 
 ## Kiểm thử nhanh
 
