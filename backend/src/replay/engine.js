@@ -156,9 +156,10 @@ export async function runMonthReplay({
 
 export function tryFill({ executor, wallet, pending, price, coin, decisionTime, fillTime }) {
   try {
+    const sized = hasExplicitSize(pending);
     let quantity = 0;
     if (pending.action === 'buy') {
-      if (Number(wallet.holdings[coin] || 0) > 0) {
+      if (!sized && Number(wallet.holdings[coin] || 0) > 0) {
         throw new AppError(
           `Ví giấy đang giữ ${String(coin || 'btc').toUpperCase()}. Trường mẫu chỉ mua khi ví trống.`,
           {
@@ -167,9 +168,19 @@ export function tryFill({ executor, wallet, pending, price, coin, decisionTime, 
           },
         );
       }
-      quantity = buyAllQuantity(wallet.cash, price);
+      quantity = sized ? quantityForBuy(pending, wallet, price) : buyAllQuantity(wallet.cash, price);
     } else {
-      quantity = roundQty(wallet.holdings[coin] || 0);
+      quantity = sized
+        ? quantityForSell(pending, wallet, price, coin)
+        : roundQty(wallet.holdings[coin] || 0);
+    }
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      throw new AppError(
+        pending.action === 'buy'
+          ? 'Số tiền mua không hợp lệ hoặc không đủ để mua. Lệnh bị từ chối.'
+          : 'Số lượng bán không hợp lệ hoặc ví không còn coin. Lệnh bị từ chối.',
+        { status: 400, code: 'INVALID_SIZE' },
+      );
     }
     assertWalletLimits({
       wallet,
@@ -263,9 +274,56 @@ export function normalizeDecision(decision) {
     modelReply: decision?.modelReply || decision?.raw || null,
     unreachable: Boolean(decision?.unreachable),
     source: decision?.source || null,
+    amount: finiteOrNull(decision?.amount),
+    quantity: finiteOrNull(decision?.quantity),
+    amountAll: Boolean(decision?.amountAll),
+    shown: decision?.shown || null,
   };
   if (action === 'buy' || action === 'sell' || action === 'hold') {
     return { action, reason: decision?.reason || '', ...extra };
   }
   return { action: 'hold', reason: 'Hành động không hợp lệ, giữ nguyên.', ...extra };
+}
+
+function hasExplicitSize(pending) {
+  return Boolean(
+    pending?.amountAll ||
+      pending?.amount != null ||
+      pending?.quantity != null ||
+      pending?.sized === true,
+  );
+}
+
+function quantityForBuy(pending, wallet, price) {
+  const fillPrice = Number(price);
+  if (pending.amountAll) return buyAllQuantity(wallet.cash, fillPrice);
+  if (pending.quantity != null) {
+    const qty = roundQty(pending.quantity);
+    const maxQty = buyAllQuantity(wallet.cash, fillPrice);
+    return qty > maxQty ? maxQty : qty;
+  }
+  const money = Number(pending.amount);
+  if (!Number.isFinite(money) || money <= 0 || !Number.isFinite(fillPrice) || fillPrice <= 0) return 0;
+  const budget = Math.min(money, Number(wallet.cash) || 0);
+  return buyAllQuantity(budget, fillPrice);
+}
+
+function quantityForSell(pending, wallet, price, coin) {
+  const held = roundQty(wallet.holdings[coin] || 0);
+  if (pending.amountAll) return held;
+  if (pending.quantity != null) {
+    const qty = roundQty(pending.quantity);
+    return qty > held ? held : qty;
+  }
+  const money = Number(pending.amount);
+  const fillPrice = Number(price);
+  if (!Number.isFinite(money) || money <= 0 || !Number.isFinite(fillPrice) || fillPrice <= 0) return 0;
+  const qty = roundQty(money / fillPrice);
+  return qty > held ? held : qty;
+}
+
+function finiteOrNull(value) {
+  if (value == null || value === '') return null;
+  const amount = Number(value);
+  return Number.isFinite(amount) ? amount : null;
 }

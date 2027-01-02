@@ -145,7 +145,7 @@ function unreachableStatus(config, error) {
     model: config.model,
     version: null,
     models: [],
-    message: `Không kết nối được API AI local tại ${config.baseUrl} trên máy đang chạy ứng dụng${detail}. Xem lại tháng bằng trường mẫu vẫn chạy được. Ứng dụng không tự tải model.`,
+    message: `Không kết nối được API AI local tại ${config.baseUrl} trên máy đang chạy ứng dụng${detail}. Agent giữ nguyên và không giả là model đã quyết định. Ứng dụng không tự tải model.`,
   };
 }
 

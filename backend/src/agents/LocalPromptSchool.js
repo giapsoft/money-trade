@@ -2,14 +2,13 @@ import { Strategy } from './Strategy.js';
 import { checkLocalAi, generateLocalText } from '../ai/client.js';
 import { parseModelAction } from '../ai/parseAction.js';
 import { saveRawReply } from '../ai/memory.js';
-
-const CANDLES_PER_HOUR = 12;
+import { formatRateContext } from '../console/rates.js';
 
 export const LOCAL_PROMPT_NOTE =
-  'Hỏi model local một lần mỗi giờ mô phỏng (mặc định). Chỉ gửi nến đã lộ, trạng thái ví và bài học trước đó của chính agent. Nếu API local không kết nối được, agent giữ nguyên và giao diện nói rõ model không quyết định. Không phải khuyến nghị đầu tư.';
+  'Mỗi khi thấy giá mới, agent nhận nến đã lộ, tỷ giá nếu có, lịch sử chơi của lần chạy, và kinh nghiệm tháng trước của chính nó. Agent trả hành động và quy mô. Nếu API local không kết nối được, agent giữ nguyên. Không phải khuyến nghị đầu tư.';
 
 /**
- * Paper school driven by a saved prompt. Default cadence is once per simulated hour.
+ * Paper school driven by a saved prompt. Console agents decide on each new price.
  * Unreachable local AI is reported; the school does not invent a model decision.
  */
 export class LocalPromptSchool extends Strategy {
@@ -22,7 +21,7 @@ export class LocalPromptSchool extends Strategy {
     fetchImpl,
     prompt = '',
     agentId = 'local-ai',
-    decideEvery = 'hour',
+    decideEvery = 'candle',
   } = {}) {
     super();
     this.generate = generate;
@@ -33,7 +32,7 @@ export class LocalPromptSchool extends Strategy {
     this.fetchImpl = fetchImpl;
     this.prompt = String(prompt || '').trim();
     this.agentId = agentId;
-    this.decideEvery = decideEvery === 'candle' ? 'candle' : 'hour';
+    this.decideEvery = decideEvery === 'hour' ? 'hour' : 'candle';
     this.index = 0;
     this.lastAction = {
       action: 'hold',
@@ -53,16 +52,18 @@ export class LocalPromptSchool extends Strategy {
   async decide(ctx) {
     const step = this.index;
     this.index += 1;
-    const hourly = this.decideEvery !== 'candle';
-    if (hourly && step % CANDLES_PER_HOUR !== 0) {
+    const hourly = this.decideEvery === 'hour';
+    if (hourly && step % 12 !== 0) {
       return {
         action: 'hold',
         reason: 'Giữ nguyên giữa hai lần hỏi model (mỗi giờ mô phỏng một lần).',
         modelDecided: false,
         source: 'cadence',
+        shown: ctx.shown || null,
       };
     }
 
+    const shown = ctx.shown || buildShownFallback(ctx);
     const health = await this.checkAi({ env: this.env, fetchImpl: this.fetchImpl });
     if (!health?.reachable) {
       const reason =
@@ -74,32 +75,19 @@ export class LocalPromptSchool extends Strategy {
         modelDecided: false,
         unreachable: true,
         source: 'unreachable',
+        shown,
       };
       return this.lastAction;
     }
 
-    const heldQty = Number(ctx.wallet?.holdings?.[ctx.coin] || 0);
-    const lessons = Array.isArray(ctx.priorLessons) ? ctx.priorLessons : [];
-    const lessonText = lessons.length
-      ? lessons.map((row) => `${row.month}: ${row.text}`).join('\n')
-      : 'Chưa có bài học tháng trước của agent này.';
-
     const generated = await this.generate({
       system: [
         'Bạn đang xem lại giao dịch giấy bằng tiền ảo.',
-        'Chỉ trả JSON {"action":"buy"|"sell"|"hold","reason":"..."}.',
+        'Chỉ trả JSON {"action":"buy"|"sell"|"hold","amount":number|"all","quantity":number,"reason":"..."}.',
+        'Mua: amount là số tiền USDT ảo. Bán: quantity là số coin, hoặc amount là số tiền. all nghĩa là hết tiền hoặc hết hàng.',
         'Không phải khuyến nghị đầu tư.',
       ].join(' '),
-      prompt: [
-        this.prompt || 'Giữ nguyên nếu không chắc. Đây là giao dịch giấy, không phải lệnh thật.',
-        `Tháng ${this.month || ''}. Thời điểm mô phỏng ${ctx.now}.`,
-        `Giá đóng cửa đã thấy: ${ctx.candle?.close}.`,
-        `Nến đã lộ gần đây: ${recentCloses(ctx.candles)}.`,
-        `Ví giấy: tiền mặt ảo ${ctx.wallet?.cash}, đang giữ ${heldQty} ${ctx.coin}.`,
-        'Bài học từ các tháng đã kết thúc trước tháng này, chỉ của agent này:',
-        lessonText,
-        'Trả JSON hành động cho lần hỏi này.',
-      ].join('\n'),
+      prompt: formatDecisionPrompt(this.prompt, this.month, shown),
       env: this.env,
       fetchImpl: this.fetchImpl,
       status: health,
@@ -118,6 +106,7 @@ export class LocalPromptSchool extends Strategy {
         unreachable: Boolean(generated.skipped),
         source: generated.skipped ? 'unreachable' : 'model-error',
         modelReply: generated.raw || generated.text || null,
+        shown,
       };
       saveRawReply({
         agentId: this.id,
@@ -131,7 +120,7 @@ export class LocalPromptSchool extends Strategy {
       return parsed;
     }
 
-    const parsed = parseModelAction(generated.text);
+    const parsed = parseModelAction(generated.text, { requireSize: true });
     saveRawReply({
       agentId: this.id,
       month: this.month,
@@ -144,21 +133,77 @@ export class LocalPromptSchool extends Strategy {
     this.lastAction = {
       action: parsed.action,
       reason: parsed.reason,
+      amount: parsed.amount ?? null,
+      quantity: parsed.quantity ?? null,
+      amountAll: Boolean(parsed.amountAll),
       modelDecided: true,
       source: 'model',
       modelReply: generated.text,
+      shown,
     };
     return this.lastAction;
   }
 }
 
-function recentCloses(candles, limit = 12) {
-  if (!candles || typeof candles.length !== 'number') return '';
+export function formatDecisionPrompt(prompt, month, shown) {
+  const history = shown?.priceHistory?.candles || [];
+  const historyText = history.length
+    ? history.map((row) => `${row.t}:${row.close}`).join(', ')
+    : 'Chưa có nến đã lộ.';
+  const play = shown?.play || {};
+  const experience = Array.isArray(shown?.experience) ? shown.experience : [];
+  const experienceText = experience.length
+    ? experience.map((row) => `${row.month} ${row.kind || 'experience'}: ${row.text}`).join('\n')
+    : 'Chưa có kinh nghiệm tháng trước của agent này.';
+  return [
+    prompt || 'Giữ nguyên nếu không chắc. Đây là giao dịch giấy, không phải lệnh thật.',
+    `Tháng ${month || shown?.month || ''}. Thời điểm mô phỏng ${shown?.now || ''}.`,
+    `Đồng của lần chạy: ${String(shown?.coin || '').toUpperCase()}.`,
+    `Giá đóng cửa đã thấy: ${shown?.price ?? ''}.`,
+    `Lịch sử giá đã lộ (${shown?.priceHistory?.count || history.length} nến, không có nến tương lai): ${historyText}`,
+    formatRateContext(shown?.rate),
+    `Lịch sử chơi lần này: tiền mặt ${play.cash}, đang giữ ${play.holdings}, lãi/lỗ tạm tính ${play.pnl}.`,
+    `Quyết định trước: ${formatPlayRows(play.decisions)}`,
+    `Lệnh đã khớp: ${formatPlayRows(play.fills)}`,
+    'Kinh nghiệm từ các lần chạy tháng trước của chính agent này:',
+    experienceText,
+    'Trả JSON hành động và quy mô cho lần hỏi này.',
+  ].join('\n');
+}
+
+function formatPlayRows(rows) {
+  if (!Array.isArray(rows) || !rows.length) return 'chưa có';
+  return rows
+    .slice(-12)
+    .map((row) => JSON.stringify(row))
+    .join(' | ');
+}
+
+function buildShownFallback(ctx) {
+  return {
+    now: ctx.now,
+    coin: ctx.coin,
+    price: ctx.candle?.close ?? null,
+    priceHistory: { count: ctx.candles?.length || 0, candles: recentCandles(ctx.candles) },
+    rate: ctx.rate || null,
+    play: {
+      cash: ctx.wallet?.cash,
+      holdings: ctx.wallet?.holdings?.[ctx.coin],
+      pnl: null,
+      decisions: [],
+      fills: [],
+    },
+    experience: ctx.priorLessons || [],
+  };
+}
+
+function recentCandles(candles, limit = 48) {
+  if (!candles || typeof candles.length !== 'number') return [];
   const start = Math.max(0, candles.length - limit);
-  const closes = [];
+  const rows = [];
   for (let i = start; i < candles.length; i += 1) {
     const bar = typeof candles.get === 'function' ? candles.get(i) : candles[i];
-    if (bar?.close != null) closes.push(bar.close);
+    if (bar) rows.push({ t: bar.t, open: bar.open, close: bar.close });
   }
-  return closes.join(', ');
+  return rows;
 }

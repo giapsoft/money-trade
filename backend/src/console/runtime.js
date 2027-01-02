@@ -3,7 +3,8 @@ import { getStrategy } from '../agents/registry.js';
 import { getExecutor } from '../execution/registry.js';
 import { roundQty } from '../execution/PaperExecutor.js';
 import { listVisibleLessons } from '../ai/memory.js';
-import { writeMonthLesson } from '../ai/lesson.js';
+import { rewriteAgentExperience } from '../ai/experience.js';
+import { formatRateContext, rateContextForCandle } from './rates.js';
 import { VisibleCandles } from '../replay/candles.js';
 import {
   normalizeDecision,
@@ -16,6 +17,7 @@ import { selectReplayMonth } from '../replay/split.js';
 import { DATA_DIR } from '../replay/store.js';
 import { getAgent } from './agents.js';
 import { getWallet, resetWalletForRun, saveWalletState } from './wallets.js';
+import { newRunId, recoverInterruptedRuns, saveRun } from './runs.js';
 
 export const WATCH_STEP_MS = 80;
 export const FAST_STEP_MS = 1;
@@ -49,6 +51,7 @@ class ConsoleRuntime {
     this.writeLesson = writeLesson;
     this.run = idleRun();
     this.loopPromise = null;
+    recoverInterruptedRuns({ baseDir: this.baseDir });
   }
 
   snapshot() {
@@ -57,6 +60,7 @@ class ConsoleRuntime {
 
   start({
     agentId,
+    walletId,
     speed = 'watch',
     executionMode = 'paper',
     candles,
@@ -80,8 +84,22 @@ class ConsoleRuntime {
       throw new AppError('Cần chọn agent để chạy.', { status: 400, code: 'AGENT_REQUIRED' });
     }
 
-    const resolvedCoin = coin || resolvedAgent?.coin || 'btc';
-    const resolvedMonth = month || resolvedAgent?.month || null;
+    const requireRunFields = !candles && !wallet;
+    const resolvedWalletId = String(walletId || wallet?.id || '').trim() || null;
+    const resolvedCoin = String(coin || '').trim().toLowerCase() || (candles ? 'btc' : '');
+    const resolvedMonth = month || null;
+    if (requireRunFields) {
+      if (!resolvedWalletId) {
+        throw new AppError('Cần chọn ví giấy để chạy.', { status: 400, code: 'WALLET_REQUIRED' });
+      }
+      if (!resolvedCoin) {
+        throw new AppError('Cần chọn đồng để chạy.', { status: 400, code: 'COIN_REQUIRED' });
+      }
+      if (!resolvedMonth) {
+        throw new AppError('Cần chọn tháng để chạy.', { status: 400, code: 'MONTH_REQUIRED' });
+      }
+    }
+
     const loaded = candles
       ? {
           history: historyCandles || [],
@@ -89,7 +107,7 @@ class ConsoleRuntime {
           month: resolvedMonth || 'test',
         }
       : this.loadHistory({
-          coin: resolvedAgent?.datasetCoin || resolvedCoin,
+          coin: resolvedCoin,
           month: resolvedMonth,
           baseDir: this.baseDir,
         });
@@ -98,9 +116,11 @@ class ConsoleRuntime {
       throw new AppError('Không có nến để chạy.', { status: 400, code: 'EMPTY_MONTH' });
     }
 
-    const storedWallet = wallet || (resolvedAgent?.walletId
-      ? resetWalletForRun(resolvedAgent.walletId, { baseDir: this.baseDir })
-      : null);
+    const storedWallet = wallet
+      || (resolvedWalletId ? resetWalletForRun(resolvedWalletId, { baseDir: this.baseDir }) : null);
+    const walletName = storedWallet?.name
+      || (resolvedWalletId ? getWalletSafe(resolvedWalletId, this.baseDir)?.name : null)
+      || null;
     const startingCash = Number(storedWallet?.startingCash ?? storedWallet?.cash ?? 10_000);
     const limits = {
       maxNotional: storedWallet?.maxNotional ?? null,
@@ -113,11 +133,11 @@ class ConsoleRuntime {
 
     const player =
       strategy ||
-      getStrategy(resolvedAgent.strategyType, {
+      getStrategy('local-ai', {
         month: loaded.month,
         prompt: resolvedAgent.prompt,
         agentId: resolvedAgent.id,
-        decideEvery: resolvedAgent.decideEvery,
+        decideEvery: 'candle',
         memoryBaseDir: this.memoryBaseDir,
         generate: this.generate,
         checkAi: this.checkAi,
@@ -127,6 +147,7 @@ class ConsoleRuntime {
     player.warmup(loaded.history, { priorLessons });
 
     this.run = {
+      id: newRunId(),
       status: 'running',
       pauseRequested: false,
       stopRequested: false,
@@ -138,12 +159,13 @@ class ConsoleRuntime {
         ? {
             id: resolvedAgent.id,
             name: resolvedAgent.name,
-            strategyType: resolvedAgent.strategyType,
-            decideEvery: resolvedAgent.decideEvery,
             prompt: resolvedAgent.prompt || '',
+            decideEvery: 'candle',
+            consoleAgent: true,
           }
-        : { id: player.id, name: player.name, strategyType: player.id, decideEvery: 'candle' },
-      walletId: storedWallet?.id || null,
+        : { id: player.id, name: player.name, decideEvery: 'candle' },
+      walletId: storedWallet?.id || resolvedWalletId,
+      walletName,
       coin: resolvedCoin,
       month: loaded.month,
       executionMode: 'paper',
@@ -174,6 +196,8 @@ class ConsoleRuntime {
       events: [],
       holdCount: 0,
       hadManual: false,
+      play: [],
+      lastShown: null,
       manualDecision: null,
       currentCandle: null,
       awaitingDecision: false,
@@ -189,11 +213,13 @@ class ConsoleRuntime {
       type: 'start',
       message: `Bắt đầu chạy giấy ${this.run.agent.name} trên ${resolvedCoin.toUpperCase()} tháng ${loaded.month}.`,
     });
+    persistRun(this.run, this.baseDir);
 
     this.loopPromise = this.loop().catch((error) => {
       this.run.status = 'error';
       this.run.finishedAt = Date.now();
       this.run.error = error.message || 'Lần chạy gặp lỗi.';
+      persistRun(this.run, this.baseDir);
     });
 
     return this.snapshot();
@@ -230,7 +256,7 @@ class ConsoleRuntime {
     return this.snapshot();
   }
 
-  manual(action) {
+  manual(action, size = {}) {
     if (this.run.status !== 'paused') {
       throw new AppError('Chỉ chọn tay khi lần chạy đang tạm dừng.', {
         status: 409,
@@ -240,16 +266,39 @@ class ConsoleRuntime {
     if (!this.run.awaitingDecision) {
       throw new AppError('Chưa có nến đang chờ quyết định.', { status: 409, code: 'NO_CANDLE' });
     }
-    const normalized = normalizeDecision({ action, reason: 'Người dùng chọn tay khi tạm dừng.' });
+    const normalized = normalizeDecision({
+      action,
+      reason: 'Người dùng chọn tay khi tạm dừng.',
+      amount: size.amount,
+      quantity: size.quantity,
+      amountAll: size.amountAll || size.amount === 'all' || size.all,
+    });
     if (!['buy', 'sell', 'hold'].includes(normalized.action)) {
       throw new AppError('Hành động tay phải là hold, buy hoặc sell.', {
         status: 400,
         code: 'INVALID_ACTION',
       });
     }
+    if (
+      (normalized.action === 'buy' || normalized.action === 'sell') &&
+      !normalized.amountAll &&
+      normalized.amount == null &&
+      normalized.quantity == null
+    ) {
+      throw new AppError('Mua hoặc bán tay cần số tiền, số lượng, hoặc all.', {
+        status: 400,
+        code: 'SIZE_REQUIRED',
+      });
+    }
+    const quantity =
+      normalized.action === 'sell' && normalized.quantity == null ? normalized.amount : normalized.quantity;
+    const amount = normalized.action === 'sell' && normalized.quantity == null ? null : normalized.amount;
     this.run.manualDecision = {
       action: normalized.action,
       reason: 'Người dùng chọn tay khi tạm dừng.',
+      amount,
+      quantity,
+      amountAll: normalized.amountAll,
     };
     this.run.hadManual = true;
     pushEvent(this.run, {
@@ -350,10 +399,13 @@ class ConsoleRuntime {
         break;
       }
 
+      const shown = buildShownContext(run, candle, mark);
+      run.lastShown = shown;
+
       const decidedByUser = Boolean(run.manualDecision);
       let decision;
       if (decidedByUser) {
-        decision = normalizeDecision(run.manualDecision);
+        decision = normalizeDecision({ ...run.manualDecision, shown });
         run.hadManual = true;
         run.manualDecision = null;
       } else {
@@ -365,6 +417,8 @@ class ConsoleRuntime {
             wallet: mark,
             coin: run.coin,
             priorLessons: run.priorLessons,
+            shown,
+            rate: shown.rate,
           }),
         );
       }
@@ -373,13 +427,26 @@ class ConsoleRuntime {
       run.decision = {
         action: decision.action,
         reason: decision.reason,
+        amount: decision.amount,
+        quantity: decision.quantity,
+        amountAll: Boolean(decision.amountAll),
         decidedBy,
         manual: decidedByUser,
         modelDecided: decidedByUser ? false : decision.modelDecided,
         modelReply: decision.modelReply || null,
         unreachable: Boolean(decision.unreachable),
         source: decidedByUser ? 'manual' : decision.source,
+        shown,
       };
+      run.play.push({
+        time: candle.t,
+        action: decision.action,
+        amount: decision.amount,
+        quantity: decision.quantity,
+        amountAll: Boolean(decision.amountAll),
+        reason: decision.reason,
+        decidedBy,
+      });
       run.awaitingDecision = false;
 
       if (decision.action === 'hold') {
@@ -429,6 +496,15 @@ class ConsoleRuntime {
         run.pending = {
           action: decision.action,
           reason: decision.reason,
+          amount: decision.amount,
+          quantity: decision.quantity,
+          amountAll: Boolean(decision.amountAll),
+          sized: Boolean(
+            decision.amountAll ||
+              decision.amount != null ||
+              decision.quantity != null ||
+              run.agent?.consoleAgent,
+          ),
           decisionTime: candle.t,
           decisionClose: candle.close,
           decidedBy,
@@ -440,7 +516,10 @@ class ConsoleRuntime {
           decidedBy,
           manual: decidedByUser,
           reason: decision.reason,
-          message: `${decidedByUser ? 'Người dùng' : 'Agent'} đặt lệnh ${labelAction(decision.action)} chờ khớp nến kế tiếp.`,
+          amount: decision.amount,
+          quantity: decision.quantity,
+          amountAll: Boolean(decision.amountAll),
+          message: `${decidedByUser ? 'Người dùng' : 'Agent'} đặt lệnh ${labelAction(decision.action)}${sizeLabel(decision)} chờ khớp nến kế tiếp.`,
         });
       }
 
@@ -472,6 +551,7 @@ class ConsoleRuntime {
     const start = Number(run.startEquity);
     const pnl = end.equity - start;
     const result = {
+      runId: run.id,
       month: run.month,
       coin: run.coin,
       candleCount: run.index,
@@ -487,7 +567,7 @@ class ConsoleRuntime {
       holdings: roundQty(end.holdings[run.coin] || 0),
       lastClose,
       markedToLastClose: Number(run.wallet.holdings[run.coin] || 0) > 0,
-      strategy: { id: run.agent.strategyType || run.agent.id, name: run.agent.name },
+      strategy: { id: run.agent.id, name: run.agent.name },
       executionMode: 'paper',
       startingCash: start,
       virtual: true,
@@ -501,19 +581,29 @@ class ConsoleRuntime {
     };
 
     let lesson = null;
-    if (this.writeLesson && !stoppedEarly && run.agent?.id) {
-      lesson = await writeMonthLesson({
+    let experienceRewrite = null;
+    if (run.agent?.consoleAgent && run.agent?.id && run.month && run.month !== 'test') {
+      experienceRewrite = await rewriteAgentExperience({
         agentId: run.agent.id,
         result,
         memoryBaseDir: this.memoryBaseDir,
         env: this.env,
         fetchImpl: this.fetchImpl,
+        generate: this.generate,
+        checkAi: this.checkAi,
       });
-    } else if (stoppedEarly) {
+      lesson = {
+        skipped: Boolean(experienceRewrite.skipped),
+        written: Boolean(experienceRewrite.written),
+        reason: experienceRewrite.reason || null,
+        text: experienceRewrite.experience?.text || null,
+        notAdvice: true,
+      };
+    } else if (this.writeLesson) {
       lesson = {
         skipped: true,
         written: false,
-        reason: 'Dừng giữa chừng nên không viết bài học tháng.',
+        reason: 'Không viết lại kinh nghiệm vì lần chạy không gắn agent hoặc tháng thật.',
       };
     }
 
@@ -542,10 +632,24 @@ class ConsoleRuntime {
             skipped: Boolean(lesson.skipped),
             written: Boolean(lesson.written),
             reason: lesson.reason || null,
-            text: lesson.lesson?.text || null,
+            text: lesson.text || lesson.lesson?.text || null,
             notAdvice: true,
           }
         : null,
+      experienceRewrite: experienceRewrite
+        ? {
+            skipped: Boolean(experienceRewrite.skipped),
+            written: Boolean(experienceRewrite.written),
+            reason: experienceRewrite.reason || null,
+            text: experienceRewrite.experience?.text || null,
+            notAdvice: true,
+          }
+        : {
+            skipped: true,
+            written: false,
+            reason: 'Không viết lại kinh nghiệm.',
+            notAdvice: true,
+          },
     };
     persistWallet(run, this.baseDir);
     pushEvent(run, {
@@ -554,6 +658,13 @@ class ConsoleRuntime {
         ? 'Đã dừng. Tổng kết dở dang ở dưới.'
         : 'Hết dữ liệu tháng. Tổng kết ở dưới.',
     });
+    if (experienceRewrite && !experienceRewrite.written) {
+      pushEvent(run, {
+        type: 'experience',
+        message: experienceRewrite.reason || 'Không viết lại kinh nghiệm.',
+      });
+    }
+    persistRun(run, this.baseDir);
   }
 }
 
@@ -575,6 +686,36 @@ function persistWallet(run, baseDir) {
   );
 }
 
+function persistRun(run, baseDir) {
+  if (!run?.id) return;
+  const publicSnapshot = publicRun(run);
+  saveRun(
+    {
+      id: run.id,
+      agentId: run.agent?.id || null,
+      agentName: run.agent?.name || null,
+      walletId: run.walletId || null,
+      walletName: run.walletName || null,
+      coin: run.coin || null,
+      month: run.month || null,
+      speed: run.speed || null,
+      status: run.status,
+      startedAt: run.startedAt || null,
+      finishedAt: run.finishedAt || null,
+      fillCount: (run.fills || []).length,
+      cash: publicSnapshot.cash,
+      equity: publicSnapshot.equity,
+      holdCount: run.holdCount || 0,
+      hadManual: Boolean(run.hadManual),
+      result: run.result || null,
+      events: compactEvents(run.events || []),
+      lastShown: run.lastShown || null,
+      decisions: (run.play || []).slice(-80),
+    },
+    { baseDir },
+  );
+}
+
 function getWalletSafe(id, baseDir) {
   if (!id) return null;
   try {
@@ -586,6 +727,7 @@ function getWalletSafe(id, baseDir) {
 
 function idleRun() {
   return {
+    id: null,
     status: 'idle',
     error: null,
     result: null,
@@ -599,14 +741,18 @@ function publicRun(run) {
   const holdings = run.wallet?.holdings || run.holdings || {};
   const coin = run.coin;
   return {
+    id: run.id || null,
     status: run.status,
     error: run.error || null,
     speed: run.speed || null,
     stepDelayMs: run.stepDelayMs || null,
     agent: run.agent || null,
     walletId: run.walletId || null,
+    walletName: run.walletName || null,
     coin: coin || null,
     month: run.month || null,
+    startedAt: run.startedAt || null,
+    finishedAt: run.finishedAt || null,
     executionMode: 'paper',
     liveDisabled: true,
     index: run.index || 0,
@@ -633,6 +779,8 @@ function publicRun(run) {
       : null,
     lastRejection: run.lastRejection || null,
     lastHold: run.lastHold || null,
+    lastShown: run.lastShown || null,
+    decisions: (run.play || []).slice(-80),
     holdCount: run.holdCount || 0,
     limitBlocked: Boolean(run.limitBlocked),
     limits: run.limits || null,
@@ -675,6 +823,59 @@ function labelAction(action) {
   if (action === 'buy') return 'mua';
   if (action === 'sell') return 'bán';
   return 'giữ';
+}
+
+function sizeLabel(decision) {
+  if (decision?.amountAll) return ' hết mức';
+  if (decision?.quantity != null) return ` ${decision.quantity}`;
+  if (decision?.amount != null) return ` ${decision.amount} USDT`;
+  return '';
+}
+
+function buildShownContext(run, candle, mark) {
+  const candles = [];
+  const visible = run.visible;
+  const start = Math.max(0, visible.length - 48);
+  for (let i = start; i < visible.length; i += 1) {
+    const bar = visible.get(i);
+    if (bar) candles.push({ t: bar.t, open: bar.open, high: bar.high, low: bar.low, close: bar.close });
+  }
+  const rate = rateContextForCandle(candle);
+  const startEquity = Number(run.startEquity || 0);
+  return {
+    now: candle.t,
+    month: run.month,
+    coin: run.coin,
+    price: candle.close,
+    priceHistory: {
+      count: visible.length,
+      candles,
+      note: 'Chỉ nến đã lộ của đồng lần chạy. Không gửi nến tương lai.',
+    },
+    rate,
+    rateText: formatRateContext(rate),
+    play: {
+      cash: mark.cash,
+      holdings: mark.holdings?.[run.coin] || 0,
+      equity: mark.equity,
+      pnl: mark.equity - startEquity,
+      decisions: (run.play || []).slice(-20),
+      fills: (run.fills || []).slice(-20).map((fill) => ({
+        side: fill.side,
+        quantity: fill.quantity,
+        price: fill.price,
+        fee: fill.fee,
+        fillTime: fill.fillTime,
+      })),
+    },
+    experience: (run.priorLessons || []).map((row) => ({
+      month: row.month,
+      kind: row.kind || 'experience',
+      runId: row.runId || null,
+      text: row.text,
+    })),
+    notAdvice: true,
+  };
 }
 
 function delay(ms) {

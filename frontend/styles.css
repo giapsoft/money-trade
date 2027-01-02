@@ -251,6 +251,8 @@ a {
 
 .wallet-list,
 .agent-list,
+.run-history,
+.memory-list,
 .event-log {
   display: grid;
   gap: 8px;
@@ -262,6 +264,8 @@ a {
 .coin-chip,
 .wallet-card,
 .agent-card,
+.run-card,
+.memory-entry,
 .event-row {
   padding: 10px 12px;
   background: var(--bg-row);
@@ -276,7 +280,8 @@ a {
 }
 
 button.wallet-card,
-button.agent-card {
+button.agent-card,
+button.run-card {
   width: 100%;
   text-align: left;
   min-height: var(--tap);
@@ -284,8 +289,30 @@ button.agent-card {
 }
 
 .agent-card[aria-selected="true"],
-.wallet-card[aria-selected="true"] {
+.wallet-card[aria-selected="true"],
+.run-card[aria-selected="true"] {
   border-color: var(--accent-dim);
+}
+
+.agent-detail,
+.saved-run-detail {
+  margin-top: 16px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.memory-entry pre,
+.shown-context {
+  white-space: pre-wrap;
+  margin: 8px 0 0;
+  font: inherit;
+  color: var(--text);
+}
+
+.shown-context {
+  padding: 10px 12px;
+  background: var(--bg-row);
+  border-radius: 12px;
 }
 
 .event-log {

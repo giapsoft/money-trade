@@ -18,7 +18,11 @@ import {
 import {
   createConsoleAgent,
   createConsoleWallet,
+  deleteConsoleAgent,
+  deleteConsoleWallet,
   depositConsoleWallet,
+  getConsoleAgent,
+  getConsoleRun,
   getConsoleStatus,
   manualConsoleDecision,
   pauseConsoleRun,
@@ -28,6 +32,7 @@ import {
   startConsoleDownload,
   startConsoleRun,
   stopConsoleRun,
+  updateConsoleAgent,
   updateConsoleWallet,
 } from './console/service.js';
 
@@ -244,9 +249,57 @@ app.post('/api/console/wallets/:id/limits', (req, res, next) => {
   }
 });
 
+app.post('/api/console/wallets/:id', (req, res, next) => {
+  try {
+    res.json(updateConsoleWallet(req.params.id, req.body || {}));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete('/api/console/wallets/:id', (req, res, next) => {
+  try {
+    res.json(deleteConsoleWallet(req.params.id));
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.post('/api/console/agents', (req, res, next) => {
   try {
     res.json(createConsoleAgent(req.body || {}));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/api/console/agents/:id', (req, res, next) => {
+  try {
+    res.json(getConsoleAgent(req.params.id));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/console/agents/:id', (req, res, next) => {
+  try {
+    res.json(updateConsoleAgent(req.params.id, req.body || {}));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete('/api/console/agents/:id', (req, res, next) => {
+  try {
+    res.json(deleteConsoleAgent(req.params.id));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/api/console/runs/:id', (req, res, next) => {
+  try {
+    res.json(getConsoleRun(req.params.id));
   } catch (error) {
     next(error);
   }
@@ -286,7 +339,7 @@ app.post('/api/console/run/stop', (_req, res, next) => {
 
 app.post('/api/console/run/manual', (req, res, next) => {
   try {
-    res.json(manualConsoleDecision(req.body?.action));
+    res.json(manualConsoleDecision(req.body || {}));
   } catch (error) {
     next(error);
   }

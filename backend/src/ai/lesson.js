@@ -80,6 +80,7 @@ export async function writeMonthLesson({
     agentId,
     {
       month: result.month,
+      runId: result.runId || null,
       model: health.model,
       text: generated.text,
       summary: {
