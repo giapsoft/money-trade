@@ -97,7 +97,7 @@ Provider lạ trả lỗi rõ (`UNKNOWN_PROVIDER`), không làm sập trang.
 
 ## Bảng giao dịch giấy (xem từng bước)
 
-Giao diện chính để xem quá trình trên máy đang chạy app: danh mục đồng, tải nến 5 phút về file local, tạo ví giấy, đặt giới hạn, tạo agent, bắt đầu / tạm dừng / tiếp tục / dừng. Khi tạm dừng có thể chọn giữ, mua hoặc bán bằng tay. Tháng có quyết định tay không phải bài kiểm tra thuần của agent.
+Giao diện chính để xem quá trình trên máy đang chạy app: menu **Dữ liệu**, **Ví giấy**, **Agent**, **Chạy** (và **Tổng kết** khi tháng đã dừng hoặc xong). Mỗi lần chỉ một mục hiện. Trong đó: danh mục đồng, tải nến 5 phút về file local, tạo ví giấy, đặt giới hạn, tạo agent, bắt đầu / tạm dừng / tiếp tục / dừng. Khi tạm dừng có thể chọn giữ, mua hoặc bán bằng tay. Tháng có quyết định tay không phải bài kiểm tra thuần của agent.
 
 Tiền ảo. Khớp ở giá mở cửa nến kế tiếp. Phí 0,10% là giả định demo. Trường mẫu và prompt/model local **không phải khuyến nghị đầu tư**. Giao dịch thật đang tắt.
 

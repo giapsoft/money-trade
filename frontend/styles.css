@@ -149,6 +149,31 @@ a {
   margin-top: 12px;
 }
 
+.console-menu {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.console-menu-btn {
+  min-height: var(--tap);
+  padding: 0 12px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.console-menu-btn.is-active,
+.console-menu-btn[aria-selected="true"] {
+  background: var(--accent-dim);
+  border-color: var(--accent-dim);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.console-panel h2 {
+  margin-bottom: 8px;
+}
+
 .console-grid {
   display: grid;
   gap: 12px;
@@ -252,6 +277,10 @@ button.agent-card {
 }
 
 @media (min-width: 720px) {
+  .console-menu {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
   .console-grid.two {
     grid-template-columns: 1fr 1fr;
   }

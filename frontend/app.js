@@ -28,6 +28,8 @@ const state = {
   consoleMonth: '',
   selectedAgentId: '',
   selectedWalletId: '',
+  consolePanel: 'data',
+  consolePanelUserPicked: false,
 };
 
 const viewEl = document.getElementById('view');
@@ -853,6 +855,8 @@ function savePrefs() {
 
 async function renderReplay() {
   if (!document.getElementById('console-root')) {
+    state.consolePanel = 'data';
+    state.consolePanelUserPicked = false;
     viewEl.innerHTML = `
       <section class="card" id="console-root">
         <h1>Bảng giao dịch giấy</h1>
@@ -862,8 +866,16 @@ async function renderReplay() {
         <p id="console-ai-status" class="muted">Đang kiểm tra API AI local trên máy đang chạy ứng dụng…</p>
       </section>
 
-      <section class="card">
-        <h2>1. Dữ liệu</h2>
+      <nav class="console-menu" id="console-menu" aria-label="Mục bảng giấy">
+        <button type="button" class="console-menu-btn" data-console-menu="data" aria-controls="console-panel-data" aria-selected="true">Dữ liệu</button>
+        <button type="button" class="console-menu-btn" data-console-menu="wallets" aria-controls="console-panel-wallets" aria-selected="false">Ví giấy</button>
+        <button type="button" class="console-menu-btn" data-console-menu="agent" aria-controls="console-panel-agent" aria-selected="false">Agent</button>
+        <button type="button" class="console-menu-btn" data-console-menu="run" aria-controls="console-panel-run" aria-selected="false">Chạy</button>
+        <button type="button" class="console-menu-btn" id="console-menu-summary" data-console-menu="summary" aria-controls="console-panel-summary" aria-selected="false" hidden>Tổng kết</button>
+      </nav>
+
+      <section class="card console-panel" id="console-panel-data" data-console-panel="data">
+        <h2>Dữ liệu</h2>
         <p class="muted">Danh mục đồng đã có trong ứng dụng. Tải nến 5 phút về file trên máy này.</p>
         <div id="console-catalog" class="coin-catalog" aria-label="Danh mục đồng"></div>
         <label class="field">
@@ -888,8 +900,8 @@ async function renderReplay() {
         <p id="console-preview-closes" class="preview-closes"></p>
       </section>
 
-      <section class="card">
-        <h2>2. Ví giấy</h2>
+      <section class="card console-panel" id="console-panel-wallets" data-console-panel="wallets" hidden>
+        <h2>Ví giấy</h2>
         <form id="wallet-form" class="console-form">
           <label class="field"><span>Tên ví</span><input id="wallet-name" type="text" value="Ví giấy" /></label>
           <label class="field"><span>Vốn đầu (USDT ảo)</span><input id="wallet-start" type="number" min="1" step="1" value="10000" /></label>
@@ -905,8 +917,8 @@ async function renderReplay() {
         <p id="wallet-limit-flag" class="muted"></p>
       </section>
 
-      <section class="card">
-        <h2>3. Agent</h2>
+      <section class="card console-panel" id="console-panel-agent" data-console-panel="agent" hidden>
+        <h2>Agent</h2>
         <form id="agent-form" class="console-form">
           <label class="field"><span>Tên agent</span><input id="agent-name" type="text" value="Agent mẫu" /></label>
           <label class="field">
@@ -926,8 +938,8 @@ async function renderReplay() {
         <ul id="agent-list" class="agent-list"></ul>
       </section>
 
-      <section class="card">
-        <h2>4. Chạy và theo dõi</h2>
+      <section class="card console-panel" id="console-panel-run" data-console-panel="run" hidden>
+        <h2>Chạy</h2>
         <p>Trạng thái: <span class="status-pill" id="run-status">chưa chạy</span></p>
         <label class="field">
           <span>Tốc độ</span>
@@ -970,21 +982,30 @@ async function renderReplay() {
         <ul id="event-log" class="event-log"></ul>
       </section>
 
-      <section class="card" id="replay-summary-card" hidden>
-        <h2>Tổng kết</h2>
-        <dl class="summary-list" id="replay-summary"></dl>
-        <p class="muted" id="replay-summary-note"></p>
-        <h3>Bài học sau tháng</h3>
-        <p id="replay-lesson" class="lesson-text"></p>
+      <section class="card console-panel" id="console-panel-summary" data-console-panel="summary" hidden>
+        <div id="replay-summary-card">
+          <h2>Tổng kết</h2>
+          <dl class="summary-list" id="replay-summary"></dl>
+          <p class="muted" id="replay-summary-note"></p>
+          <h3>Bài học sau tháng</h3>
+          <p id="replay-lesson" class="lesson-text"></p>
+        </div>
       </section>
     `;
     bindConsoleUi();
+    showConsolePanel('data');
   }
   await refreshReplayStatus();
   startReplayPoll();
 }
 
 function bindConsoleUi() {
+  document.querySelectorAll('[data-console-menu]').forEach((button) => {
+    button.addEventListener('click', () => {
+      state.consolePanelUserPicked = true;
+      showConsolePanel(button.dataset.consoleMenu);
+    });
+  });
   document.getElementById('console-download')?.addEventListener('click', onConsoleDownload);
   document.getElementById('console-coin')?.addEventListener('change', async (event) => {
     state.consoleCoin = event.target.value;
@@ -1060,6 +1081,48 @@ function paintConsoleStatus(payload) {
   paintConsoleWallets(payload.wallets || [], payload.run);
   paintAgents(payload.agents || []);
   paintRun(payload.run || {});
+  syncConsoleMenu(payload.run || {});
+}
+
+function runIsActive(run) {
+  return run?.status === 'running' || run?.status === 'paused';
+}
+
+function runHasSummary(run) {
+  return (run?.status === 'done' || run?.status === 'stopped') && Boolean(run?.result);
+}
+
+function defaultConsolePanel(run) {
+  return runIsActive(run) ? 'run' : 'data';
+}
+
+function showConsolePanel(name) {
+  const allowed = ['data', 'wallets', 'agent', 'run', 'summary'];
+  const panel = allowed.includes(name) ? name : 'data';
+  state.consolePanel = panel;
+  document.querySelectorAll('[data-console-panel]').forEach((section) => {
+    section.hidden = section.dataset.consolePanel !== panel;
+  });
+  document.querySelectorAll('[data-console-menu]').forEach((button) => {
+    const selected = button.dataset.consoleMenu === panel;
+    button.setAttribute('aria-selected', String(selected));
+    button.classList.toggle('is-active', selected);
+  });
+}
+
+function syncConsoleMenu(run) {
+  const summaryBtn = document.getElementById('console-menu-summary');
+  const hasSummary = runHasSummary(run);
+  if (summaryBtn) summaryBtn.hidden = !hasSummary;
+  if (!state.consolePanelUserPicked) {
+    showConsolePanel(defaultConsolePanel(run));
+    return;
+  }
+  if (state.consolePanel === 'summary' && !hasSummary) {
+    showConsolePanel(defaultConsolePanel(run));
+    return;
+  }
+  showConsolePanel(state.consolePanel);
 }
 
 function paintAi(ai = {}) {
@@ -1183,11 +1246,41 @@ function paintPreview(preview) {
   );
 }
 
+function agentWalletSignature(wallets) {
+  return wallets.map((wallet) => `${wallet.id}\0${wallet.name}`).join('\n');
+}
+
+function paintAgentWalletSelect(wallets) {
+  const agentWallet = document.getElementById('agent-wallet');
+  if (!agentWallet) return;
+  const signature = agentWalletSignature(wallets);
+  const current = agentWallet.value;
+  const optionsUnchanged = agentWallet.dataset.walletSignature === signature;
+  if (!optionsUnchanged) {
+    agentWallet.innerHTML = wallets
+      .map((wallet) => `<option value="${escapeHtml(wallet.id)}">${escapeHtml(wallet.name)}</option>`)
+      .join('');
+    agentWallet.dataset.walletSignature = signature;
+  }
+  const currentStillThere = Boolean(current) && wallets.some((wallet) => wallet.id === current);
+  if (currentStillThere) {
+    if (agentWallet.value !== current) agentWallet.value = current;
+    return;
+  }
+  if (state.selectedWalletId && wallets.some((wallet) => wallet.id === state.selectedWalletId)) {
+    agentWallet.value = state.selectedWalletId;
+    return;
+  }
+  if (wallets[0]) agentWallet.value = wallets[0].id;
+}
+
 function paintConsoleWallets(wallets, run) {
   const list = document.getElementById('wallet-list');
-  const agentWallet = document.getElementById('agent-wallet');
   if (!list) return;
   if (!state.selectedWalletId && wallets[0]) state.selectedWalletId = wallets[0].id;
+  if (state.selectedWalletId && !wallets.some((wallet) => wallet.id === state.selectedWalletId)) {
+    state.selectedWalletId = wallets[0]?.id || '';
+  }
   list.innerHTML = wallets.length
     ? wallets
         .map((wallet) => {
@@ -1213,15 +1306,14 @@ function paintConsoleWallets(wallets, run) {
   list.querySelectorAll('[data-wallet]').forEach((button) => {
     button.addEventListener('click', () => {
       state.selectedWalletId = button.dataset.wallet;
+      const agentWallet = document.getElementById('agent-wallet');
+      if (agentWallet && [...agentWallet.options].some((option) => option.value === state.selectedWalletId)) {
+        agentWallet.value = state.selectedWalletId;
+      }
       paintConsoleWallets(wallets, run);
     });
   });
-  if (agentWallet) {
-    agentWallet.innerHTML = wallets
-      .map((wallet) => `<option value="${wallet.id}">${escapeHtml(wallet.name)}</option>`)
-      .join('');
-    if (state.selectedWalletId) agentWallet.value = state.selectedWalletId;
-  }
+  paintAgentWalletSelect(wallets);
   const flag = document.getElementById('wallet-limit-flag');
   if (flag) {
     flag.textContent = run?.limitBlocked
@@ -1361,7 +1453,9 @@ function paintSummary(run) {
           'Chưa có bài học. Nếu API AI local không kết nối được, phần này được bỏ qua.';
       }
     }
+    return;
   }
+  summaryCard.hidden = true;
 }
 
 async function onConsoleDownload() {
@@ -1387,6 +1481,10 @@ async function onCreateWallet(event) {
     });
     state.selectedWalletId = wallet.id;
     await refreshReplayStatus();
+    const agentWallet = document.getElementById('agent-wallet');
+    if (agentWallet && [...agentWallet.options].some((option) => option.value === wallet.id)) {
+      agentWallet.value = wallet.id;
+    }
   } catch (error) {
     showError(error.message);
   }
@@ -1427,6 +1525,8 @@ async function onCreateAgent(event) {
 async function onConsoleStart() {
   const summaryCard = document.getElementById('replay-summary-card');
   if (summaryCard) summaryCard.hidden = true;
+  const summaryBtn = document.getElementById('console-menu-summary');
+  if (summaryBtn) summaryBtn.hidden = true;
   try {
     if (!state.selectedAgentId) throw new Error('Chọn agent trước khi bắt đầu.');
     await apiPost('/api/console/run/start', {
@@ -1434,6 +1534,8 @@ async function onConsoleStart() {
       speed: document.getElementById('run-speed')?.value || 'watch',
       mode: 'paper',
     });
+    state.consolePanelUserPicked = true;
+    showConsolePanel('run');
     await refreshReplayStatus();
     startReplayPoll();
   } catch (error) {
