@@ -147,6 +147,10 @@ export class LocalPromptSchool extends Strategy {
 
 export function formatDecisionPrompt(prompt, month, shown) {
   const history = shown?.priceHistory?.candles || [];
+  const older = shown?.priceHistory?.older || [];
+  const olderText = older.length
+    ? older.map((row) => `${row.from}-${row.to} o${row.open} h${row.high} l${row.low} c${row.close} n${row.count}`).join(', ')
+    : '';
   const historyText = history.length
     ? history.map((row) => `${row.t}:${row.close}`).join(', ')
     : 'Chưa có nến đã lộ.';
@@ -160,15 +164,19 @@ export function formatDecisionPrompt(prompt, month, shown) {
     `Tháng ${month || shown?.month || ''}. Thời điểm mô phỏng ${shown?.now || ''}.`,
     `Đồng của lần chạy: ${String(shown?.coin || '').toUpperCase()}.`,
     `Giá đóng cửa đã thấy: ${shown?.price ?? ''}.`,
-    `Lịch sử giá đã lộ (${shown?.priceHistory?.count || history.length} nến, không có nến tương lai): ${historyText}`,
+    `Lịch sử giá đã lộ (${shown?.priceHistory?.count || history.length} nến, bắt đầu ${shown?.priceHistory?.from || '—'} giá ${shown?.priceHistory?.startClose ?? '—'}). ${shown?.priceHistory?.note || 'Không có nến tương lai.'}`,
+    olderText ? `Nến cũ đã nén: ${olderText}` : '',
+    `Nến gần đây: ${historyText}`,
     formatRateContext(shown?.rate),
     `Lịch sử chơi lần này: tiền mặt ${play.cash}, đang giữ ${play.holdings}, lãi/lỗ tạm tính ${play.pnl}.`,
     `Quyết định trước: ${formatPlayRows(play.decisions)}`,
     `Lệnh đã khớp: ${formatPlayRows(play.fills)}`,
-    'Kinh nghiệm từ các lần chạy tháng trước của chính agent này:',
+    'Kinh nghiệm đã hoàn tất của chính agent này, gồm tháng trước và các lần chạy trước của tháng này:',
     experienceText,
     'Trả JSON hành động và quy mô cho lần hỏi này.',
-  ].join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 function formatPlayRows(rows) {

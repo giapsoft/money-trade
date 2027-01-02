@@ -328,7 +328,13 @@ test('experience rewrite is skipped when the local AI is unreachable, and the ru
   assert.equal(snap.result.experienceRewrite.written, false);
   assert.match(snap.result.experienceRewrite.reason, /không kết nối được/i);
   assert.equal(listRuns({ baseDir: dir }).length, 1);
-  assert.equal(listMemoryEntries(agent.id, { baseDir: dir }).length, 0);
+  const memory = listMemoryEntries(agent.id, { baseDir: dir });
+  assert.equal(memory.length, 1);
+  assert.equal(memory[0].month, '2026-02');
+  assert.equal(memory[0].runId, snap.id);
+  assert.match(memory[0].text, /Lãi\/lỗ/);
+  assert.match(memory[0].text, /Số lần khớp/);
+  assert.match(memory[0].text, /không xảy ra/);
 });
 
 test('memory is keyed by agent id', async () => {
@@ -472,6 +478,103 @@ test('model output can include an amount and the fill uses that amount', async (
   assert.ok(spent <= 200 + 1e-6);
   assert.ok(spent > 150);
   assert.ok(snap.cash > 700);
+});
+
+test('a second run of the same month can see the first run rewritten experience', async () => {
+  const dir = tempDir();
+  const wallet = createWallet({ name: 'Ví cùng tháng', startingCash: 1000 }, { baseDir: dir });
+  const agent = createAgent({ name: 'Agent cùng tháng', prompt: 'Giữ.' }, { baseDir: dir });
+  const runtime = createConsoleRuntime({
+    baseDir: dir,
+    memoryBaseDir: dir,
+    checkAi: async () => ({ reachable: true, model: 'fake', baseUrl: 'http://127.0.0.1:9' }),
+    generate: async ({ prompt }) => {
+      if (String(prompt).includes('viết lại kinh nghiệm')) {
+        return { ok: true, text: 'Kinh nghiệm viết lại của lần chạy đầu tháng này.', raw: 'rewrite' };
+      }
+      return { ok: true, text: '{"action":"hold","reason":"xem"}', raw: 'hold' };
+    },
+  });
+  runtime.start({
+    agentId: agent.id,
+    walletId: wallet.id,
+    candles: series(3),
+    coin: 'btc',
+    month: '2026-05',
+    speed: 'fast',
+  });
+  await runtime.waitUntil((run) => run.status === 'done', { timeoutMs: 4000 });
+  const firstId = runtime.snapshot().id;
+
+  const seen = [];
+  class ContextSchool extends HoldSchool {
+    decide(ctx) {
+      seen.push(ctx.shown);
+      return { action: 'hold', reason: 'hold' };
+    }
+  }
+  const second = createConsoleRuntime({
+    baseDir: dir,
+    memoryBaseDir: dir,
+    checkAi: async () => ({ reachable: false, message: 'tắt' }),
+  });
+  second.start({
+    agentId: agent.id,
+    walletId: wallet.id,
+    candles: series(3),
+    coin: 'btc',
+    month: '2026-05',
+    speed: 'fast',
+    strategy: new ContextSchool(),
+  });
+  await second.waitUntil((run) => run.status === 'done', { timeoutMs: 4000 });
+  assert.ok(seen.length >= 1);
+  assert.equal(
+    seen[0].experience.some((row) => row.runId === firstId && String(row.text).includes('lần chạy đầu')),
+    true,
+  );
+  assert.equal(
+    seen[0].experience.some((row) => row.runId === second.snapshot().id),
+    false,
+  );
+});
+
+test('a late decision can see prices from the start of the revealed window', async () => {
+  const dir = tempDir();
+  const seen = [];
+  class ContextSchool extends HoldSchool {
+    decide(ctx) {
+      seen.push(ctx.shown);
+      return { action: 'hold', reason: 'hold' };
+    }
+  }
+  const runtime = runtimeFor(dir);
+  runtime.start({
+    candles: series(60),
+    historyCandles: [candle(100, 90, 91)],
+    strategy: new ContextSchool(),
+    wallet: { startingCash: 1000, cash: 1000 },
+    coin: 'btc',
+    month: '2026-01',
+    speed: 'fast',
+  });
+  await runtime.waitUntil((run) => run.status === 'done', { timeoutMs: 4000 });
+  const late = seen.at(-1);
+  assert.ok(late.priceHistory.count > 48);
+  assert.equal(late.priceHistory.startClose, 91);
+  assert.equal(late.priceHistory.from, 100);
+  assert.equal(late.priceHistory.older[0].from, 100);
+  assert.equal(late.priceHistory.older[0].open, 90);
+  assert.equal(
+    late.priceHistory.candles.some((row) => row.t === 100 || row.close === 91),
+    false,
+  );
+  assert.equal(late.priceHistory.compressed, true);
+  assert.match(late.priceHistory.note, /nén/);
+  const future = [...(late.priceHistory.older || []), ...(late.priceHistory.candles || [])].some(
+    (row) => (row.t || row.to) > late.now,
+  );
+  assert.equal(future, false);
 });
 
 test('experience is rewritten after the run when the local model answers', async () => {

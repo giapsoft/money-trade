@@ -2,7 +2,7 @@ import { AppError } from '../errors.js';
 import { getStrategy } from '../agents/registry.js';
 import { getExecutor } from '../execution/registry.js';
 import { roundQty } from '../execution/PaperExecutor.js';
-import { listVisibleLessons } from '../ai/memory.js';
+import { appendFactualRunExperience, listVisibleLessons } from '../ai/memory.js';
 import { rewriteAgentExperience } from '../ai/experience.js';
 import { formatRateContext, rateContextForCandle } from './rates.js';
 import { VisibleCandles } from '../replay/candles.js';
@@ -659,6 +659,10 @@ class ConsoleRuntime {
         : 'Hết dữ liệu tháng. Tổng kết ở dưới.',
     });
     if (experienceRewrite && !experienceRewrite.written) {
+      appendFactualRunExperience(run.agent.id, result, {
+        baseDir: this.memoryBaseDir,
+        rewriteReason: experienceRewrite.reason,
+      });
       pushEvent(run, {
         type: 'experience',
         message: experienceRewrite.reason || 'Không viết lại kinh nghiệm.',
@@ -832,14 +836,62 @@ function sizeLabel(decision) {
   return '';
 }
 
-function buildShownContext(run, candle, mark) {
-  const candles = [];
-  const visible = run.visible;
-  const start = Math.max(0, visible.length - 48);
-  for (let i = start; i < visible.length; i += 1) {
+const RECENT_DETAILED_CANDLES = 24;
+const COMPRESS_BUCKET = 12;
+const COMPRESS_AFTER = 48;
+
+function compactVisibleHistory(visible) {
+  const total = visible?.length || 0;
+  const rows = [];
+  for (let i = 0; i < total; i += 1) {
     const bar = visible.get(i);
-    if (bar) candles.push({ t: bar.t, open: bar.open, high: bar.high, low: bar.low, close: bar.close });
+    if (bar) rows.push(bar);
   }
+  const first = rows[0] || null;
+  if (rows.length <= COMPRESS_AFTER) {
+    return {
+      count: total,
+      from: first?.t ?? null,
+      startClose: first?.close ?? null,
+      compressed: false,
+      candles: rows.map(detailCandle),
+      older: [],
+      note: 'Toàn bộ nến đã lộ của lần chạy, dạng OHLC. Không gửi nến tương lai.',
+    };
+  }
+  const recent = rows.slice(-RECENT_DETAILED_CANDLES).map(detailCandle);
+  const olderRows = rows.slice(0, rows.length - RECENT_DETAILED_CANDLES);
+  const older = [];
+  for (let i = 0; i < olderRows.length; i += COMPRESS_BUCKET) {
+    const bucket = olderRows.slice(i, i + COMPRESS_BUCKET);
+    older.push({
+      from: bucket[0].t,
+      to: bucket.at(-1).t,
+      open: bucket[0].open,
+      high: Math.max(...bucket.map((row) => row.high ?? row.close)),
+      low: Math.min(...bucket.map((row) => row.low ?? row.close)),
+      close: bucket.at(-1).close,
+      count: bucket.length,
+      compressed: true,
+    });
+  }
+  return {
+    count: total,
+    from: first?.t ?? null,
+    startClose: first?.close ?? null,
+    compressed: true,
+    candles: recent,
+    older,
+    note: 'Nến cũ hơn đã được nén thành OHLC theo nhóm. Nến gần đây giữ chi tiết. Không gửi nến tương lai.',
+  };
+}
+
+function detailCandle(bar) {
+  return { t: bar.t, open: bar.open, high: bar.high, low: bar.low, close: bar.close };
+}
+
+function buildShownContext(run, candle, mark) {
+  const priceHistory = compactVisibleHistory(run.visible);
   const rate = rateContextForCandle(candle);
   const startEquity = Number(run.startEquity || 0);
   return {
@@ -847,11 +899,7 @@ function buildShownContext(run, candle, mark) {
     month: run.month,
     coin: run.coin,
     price: candle.close,
-    priceHistory: {
-      count: visible.length,
-      candles,
-      note: 'Chỉ nến đã lộ của đồng lần chạy. Không gửi nến tương lai.',
-    },
+    priceHistory,
     rate,
     rateText: formatRateContext(rate),
     play: {

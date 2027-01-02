@@ -31,8 +31,8 @@ export function loadAgentMemory(agentId, { baseDir = DATA_DIR } = {}) {
 }
 
 /**
- * A replay of month M may read only lessons from months strictly before M.
- * A later month, or the month currently being replayed, stays hidden.
+ * Lessons written after a finished month stay hidden from a replay of that same
+ * month or an earlier month. Later months stay hidden.
  */
 export function readLessonsBefore(agentId, month, { baseDir = DATA_DIR } = {}) {
   const key = normalizeMonth(month);
@@ -40,10 +40,20 @@ export function readLessonsBefore(agentId, month, { baseDir = DATA_DIR } = {}) {
   return loadAgentMemory(agentId, { baseDir }).lessons.filter((lesson) => lesson.month < key);
 }
 
-export function readMemoryBefore(agentId, month, { baseDir = DATA_DIR } = {}) {
+/**
+ * A new run of month M may read experience from months before M and from
+ * earlier completed runs of month M. Months after M stay hidden.
+ * The in-progress run is not finished memory, so it is not stored yet.
+ */
+export function readMemoryBefore(agentId, month, { baseDir = DATA_DIR, excludeRunId = null } = {}) {
   const key = normalizeMonth(month);
   if (!key) return [];
-  return listMemoryEntries(agentId, { baseDir }).filter((row) => row.month < key);
+  return listMemoryEntries(agentId, { baseDir }).filter((row) => {
+    if (!row.month || row.month > key) return false;
+    if (excludeRunId && row.runId === excludeRunId) return false;
+    if (row.month < key) return true;
+    return row.kind === 'experience' || row.kind === 'rewrite';
+  });
 }
 
 export function listMemoryEntries(agentId, { baseDir = DATA_DIR } = {}) {
@@ -187,6 +197,30 @@ export function listVisibleLessons(agentId, month, options) {
     kind: row.kind,
     runId: row.runId || null,
   }));
+}
+
+export function appendFactualRunExperience(agentId, result, { baseDir = DATA_DIR, rewriteReason = null } = {}) {
+  const pnl = result?.pnl;
+  const fillCount = result?.fillCount ?? 0;
+  const text = [
+    `Kinh nghiệm thực tế lần chạy ${result?.runId || 'không rõ'} tháng ${result?.month}.`,
+    `Lãi/lỗ: ${pnl}. Số lần khớp: ${fillCount}.`,
+    'Viết lại kinh nghiệm bằng model local không xảy ra.',
+    rewriteReason || '',
+    'Đây là ghi chú nội bộ, không phải khuyến nghị đầu tư.',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  return appendExperience(
+    agentId,
+    {
+      month: result.month,
+      runId: result.runId || null,
+      status: 'rewrite-skipped',
+      text,
+    },
+    { baseDir },
+  );
 }
 
 function writeMemoryFile(agentId, { lessons, experiences }, baseDir) {

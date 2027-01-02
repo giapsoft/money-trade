@@ -1718,6 +1718,7 @@ function formatShown(shown, decision) {
     lines.push(`Thời điểm: ${shown.now || '—'}`);
     lines.push(`Đồng: ${String(shown.coin || '').toUpperCase()} · giá ${shown.price ?? '—'}`);
     lines.push(shown.priceHistory?.note || 'Chỉ nến đã lộ.');
+    lines.push(`Cửa sổ đã lộ: ${shown.priceHistory?.count || 0} nến, bắt đầu giá ${shown.priceHistory?.startClose ?? '—'}`);
     const closes = (shown.priceHistory?.candles || []).slice(-8).map((row) => row.close).join(', ');
     lines.push(`Giá đã lộ gần đây: ${closes || '—'}`);
     lines.push(shown.rateText || shown.rate?.vndNote || 'Không có tỷ giá lịch sử. Không bịa tỷ giá.');
@@ -1725,7 +1726,7 @@ function formatShown(shown, decision) {
     lines.push(`Tiền mặt ${play.cash ?? '—'} · đang giữ ${play.holdings ?? '—'} · lãi/lỗ ${play.pnl ?? '—'}`);
     lines.push(`Quyết định trước: ${(play.decisions || []).length} · lệnh khớp: ${(play.fills || []).length}`);
     const exp = shown.experience || [];
-    lines.push(exp.length ? `Kinh nghiệm tháng trước: ${exp.map((row) => row.month).join(', ')}` : 'Chưa có kinh nghiệm tháng trước.');
+    lines.push(exp.length ? `Kinh nghiệm đã hoàn tất: ${exp.map((row) => `${row.month}${row.runId ? `/${row.runId}` : ''}`).join(', ')}` : 'Chưa có kinh nghiệm đã hoàn tất.');
   }
   if (decision) {
     lines.push(`Quyết định: ${decision.action || '—'} · quy mô ${decision.amountAll ? 'all' : decision.quantity ?? decision.amount ?? '—'}`);

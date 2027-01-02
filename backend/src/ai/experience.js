@@ -1,5 +1,5 @@
 import { checkLocalAi, generateLocalText } from './client.js';
-import { listMemoryEntries, saveExperienceRewrite } from './memory.js';
+import { listVisibleLessons, saveExperienceRewrite } from './memory.js';
 import { formatReplayReport } from '../replay/report.js';
 
 const SYSTEM_PROMPT = [
@@ -35,9 +35,10 @@ export async function rewriteAgentExperience({
     };
   }
 
-  const prior = listMemoryEntries(agentId, { baseDir: memoryBaseDir }).filter(
-    (row) => row.month && result?.month && row.month < result.month,
-  );
+  const prior = listVisibleLessons(agentId, result?.month, {
+    baseDir: memoryBaseDir,
+    excludeRunId: result?.runId || null,
+  });
   const priorText = prior.length
     ? prior.map((row) => `${row.month} ${row.kind}: ${row.text}`).join('\n')
     : 'Chưa có kinh nghiệm tháng trước.';
@@ -47,7 +48,7 @@ export async function rewriteAgentExperience({
       'Tóm tắt lần chạy giấy vừa xong:',
       summary.text,
       `Lãi/lỗ: ${result?.pnl}. Tài sản cuối: ${result?.endEquity}. Số lần khớp: ${result?.fillCount}.`,
-      'Kinh nghiệm các tháng trước của chính agent này:',
+      'Kinh nghiệm đã hoàn tất của chính agent này:',
       priorText,
       'Hãy viết lại kinh nghiệm của agent từ kết quả này.',
     ].join('\n'),
